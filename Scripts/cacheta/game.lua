@@ -15,6 +15,7 @@ local cardview = require("cacheta.ue.cardview")
 local hud = require("cacheta.ue.hud")
 local input = require("cacheta.ue.input")
 local look = require("cacheta.ue.look")
+local pausemenu = require("cacheta.ue.pausemenu")
 local consolekeys = require("cacheta.ue.consolekeys")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
@@ -92,6 +93,8 @@ function game.start(opts)
       return secs
     end
     hud.init(tbl)
+    local okPause, errPause = pcall(pausemenu.start, host.isPaused)
+    if not okPause then log("erro: pausa: " .. tostring(errPause)) end
     state.view = view
     local shown = safeview.wrap(view, function(name, err) log("erro: view." .. name .. ": " .. tostring(err)) end)
     state.director = Director.new({ match = match, view = shown, after = after, humanSeat = humanSeat })
@@ -131,6 +134,8 @@ function game.stop()
   step("cartas", function() cardview.destroyAll() end)
   step("pose", function() host.restorePose() end)
   step("textos", function() hud.clear() end)
+  step("pausa", function() pausemenu.stop() end)
+  step("mesa", function() host.release() end)
   log("partida encerrada")
 end
 

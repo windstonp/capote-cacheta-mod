@@ -45,6 +45,27 @@ local PAUSE_SWAPS = {
   { "TUTORIAL", "PARTIDA" }, { "Tutorial", "Partida" }, { "tutorial", "partida" },
 }
 local function literal(s) return (s:gsub("%p", "%%%0")) end
+-- Menu de pausa: os textos que são do Truco (gamerefs.pause.truco) viram os da Cacheta. Na aba MESA
+-- a Bete fica no grupo de cima (em frente a você) e os outros dois no de baixo; todos jogam contra você.
+-- Em COMO JOGAR, a primeira aba (a do Truco) explica a Cacheta (regras: config.lua e spec da fase 1).
+texts.PAUSE = {
+  modeTitle = "CACHETA",
+  playersHint = "Cacheta · 4 jogadores · Partida",
+  summary = "4 jogadores • Partida",
+  s0 = "EM FRENTE",
+  s1 = "DOS LADOS",
+  ["p0.roleLabel"] = "ADVERSÁRIO",
+  ["howTab0.Label"] = "CACHETA",
+  trucoManilhaLabel = "CORINGA",
+  trucoPaulista = "O coringa é a carta seguinte à vira, de qualquer naipe. Vale por qualquer carta, no máximo um por jogo.",
+  trucoMineiro = "Jogos: trinca (3 ou 4 do mesmo valor, naipes diferentes) ou sequência (3 ou mais do mesmo naipe).",
+  trucoOrderLabel = "A VEZ",
+  trucoOrderCaption = "compre 1 do monte ou do lixo e descarte 1",
+  trucoStakeLabel = "A BATIDA",
+  trucoStakeNote = "9 das 10 cartas em jogos: os outros perdem " .. lives(config.LIVES_LOST_NORMAL)
+    .. ". As 10: perdem " .. lives(config.LIVES_LOST_TEN) .. ". Sem vidas, sai da mesa.",
+}
+
 function texts.pauseText(s)
   for _, sw in ipairs(PAUSE_SWAPS) do
     s = s:gsub(literal(sw[1]), (sw[2]:gsub("%%", "%%%%")))

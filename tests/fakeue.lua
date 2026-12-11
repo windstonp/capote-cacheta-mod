@@ -26,6 +26,18 @@ function M.new()
   _G.FName = function(n) return { ToString = function() return n end, name = n } end
   ue.hooks = {}
   _G.RegisterHook = function(path, fn) ue.hooks[path] = fn; return 1, 2 end
+  -- ganchos de troca de mapa: M.loadMap(ue) chama os de antes e depois do carregamento
+  ue.loadMapPre, ue.loadMapPost = {}, {}
+  _G.RegisterLoadMapPreHook = function(fn) ue.loadMapPre[#ue.loadMapPre + 1] = fn end
+  _G.RegisterLoadMapPostHook = function(fn) ue.loadMapPost[#ue.loadMapPost + 1] = fn end
+  -- objetos criados em tempo de execução (o contexto que engole teclas): MapKey anota as teclas
+  _G.StaticConstructObject = function(cls, outer, name)
+    local o = obj({ class = cls, outer = outer, name = name:ToString(), keys = {} })
+    o.MapKey = function(self, _, key) self.keys[#self.keys + 1] = key.KeyName:ToString() end
+    return o
+  end
+  -- linha do tempo de efeitos que os testes comparam em ordem (cortina, partida pronta...)
+  ue.events = {}
 
   package.loaded["cacheta.ue.log"] = function(msg) ue.logs[#ue.logs + 1] = tostring(msg) end
   package.loaded["cacheta.ue.clock"] = {
@@ -50,10 +62,62 @@ function M.new()
   })
   ue.static["/Script/Engine.CameraActor"] = obj({})
   ue.first["CapoteGameInstance"] = obj({
+    TravelLoadingFadeInDuration = 1,
     StartTrucoTutorialMatch = function() end,
     OpenDefaultMainMenuWithTravelLoadingScreen = function(self) self.wentToMenu = true end,
+    ShowTravelLoadingScreen = function() ue.events[#ue.events + 1] = "show" end,
+    HideTravelLoadingScreen = function(_, animate) ue.events[#ue.events + 1] = animate and "hide" or "hide now" end,
   })
+  ue.static["/Script/EnhancedInput.InputAction"] = obj({ name = "InputAction" })
+  ue.static["/Script/EnhancedInput.InputMappingContext"] = obj({ name = "InputMappingContext" })
+  -- subsistema do Enhanced Input: o IMC_Truco está ligado com prioridade 100 (medido na mesa nativa)
+  local imcTruco = obj({ name = "IMC_Truco" })
+  ue.static["/Game/0_Game/Input/Truco/IMC_Truco.IMC_Truco"] = imcTruco
+  local sub = obj({ contexts = { [imcTruco] = 100 }, calls = {} })
+  sub.HasMappingContext = function(self, ctx, out)
+    out.OutFoundPriority = self.contexts[ctx] or -1
+    return self.contexts[ctx] ~= nil
+  end
+  sub.AddMappingContext = function(self, ctx, priority)
+    self.contexts[ctx] = priority
+    self.calls[#self.calls + 1] = "add " .. ctx.name .. " " .. priority
+  end
+  sub.RemoveMappingContext = function(self, ctx)
+    self.contexts[ctx] = nil
+    self.calls[#self.calls + 1] = "remove " .. ctx.name
+  end
+  ue.first["EnhancedInputLocalPlayerSubsystem"] = sub
   return ue
+end
+
+-- Uma troca de mapa: os ganchos de antes (o mapa velho ainda existe) e os de depois.
+function M.loadMap(ue)
+  for _, fn in ipairs(ue.loadMapPre) do fn() end
+  for _, fn in ipairs(ue.loadMapPost) do fn() end
+end
+
+-- ViewModel de Rive falso: strings[nome] com Get/SetStringValue; children[nome] com GetViewModelValue.
+function M.viewModel(strings, children)
+  local vm = obj({ strings = strings or {}, children = children or {} })
+  vm.GetStringValue = function(self, n, out)
+    local v = self.strings[n]
+    if v == nil then return false end
+    out.OutString = { ToString = function() return v end }
+    return true
+  end
+  vm.SetStringValue = function(self, n, v) self.strings[n] = v end
+  vm.GetViewModelValue = function(self, n, out)
+    out.OutViewModel = self.children[n]
+    return self.children[n] ~= nil
+  end
+  return vm
+end
+
+-- Menu de pausa do jogo (CapoteRivePause) com o VM do Board; fechado.
+function M.pauseMenu(ue, vm)
+  local board = obj({ RiveArtboard = { BoundViewModel = vm }, IsVisible = function() return false end })
+  ue.first["CapoteRivePause"] = obj({ Board = board })
+  return board
 end
 
 -- Avança o relógio falso `seconds` em quadros de `dt`.
@@ -126,7 +190,10 @@ function M.trucoTable(ue, map)
   gm.pc = controllers[0]
   ue.first["CapoteTrucoGameMode"] = gm
   ue.first["World"] = world
-  ue.first["TrucoTutorialSubsystem"] = obj({ IsGameplayFrozen = function() return true end })
+  ue.first["TrucoTutorialSubsystem"] = obj({
+    IsGameplayFrozen = function() return true end,
+    DismissPopup = function() ue.events[#ue.events + 1] = "dismiss" end,
+  })
   ue.first["BP_TutorialWidget_C"] = obj({})
   return gm
 end

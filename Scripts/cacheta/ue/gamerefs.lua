@@ -94,11 +94,11 @@ g.hud = {
 }
 
 -- Q7: textos da pausa no VM do Board (CapoteRivePause.Board.RiveArtboard.BoundViewModel).
--- fields: trocados por texts.pauseText. set: trocados por textos da Cacheta (Tarefa 6).
+-- fields: trocados por texts.pauseText. truco: trocados pelos textos da Cacheta (texts.PAUSE).
 g.pause = {
   vm = "Board",
   fields = { "Leave.Label", "dialogTitle", "dialogLine", "kindValue" },
-  truco = { "modeTitle", "playersHint", "summary", "s0", "s1", "howTab0.Label", "trucoManilhaLabel", "trucoPaulista",
+  truco = { "modeTitle", "playersHint", "summary", "s0", "s1", "p0.roleLabel", "howTab0.Label", "trucoManilhaLabel", "trucoPaulista",
             "trucoMineiro", "trucoOrderLabel", "trucoOrderCaption", "trucoStakeLabel", "trucoStakeNote" },
 }
 

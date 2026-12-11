@@ -12,6 +12,10 @@
     meldArea: Xf                         -- onde abrem os jogos de quem bateu (longe das pilhas)
     cameraXf() -> Xf                     -- vista inicial do seu personagem (cabeça, olhando a mesa)
   }
+
+  Na entrada, a tela de carregamento do jogo cobre a mesa até ela ficar pronta; na mesa, as teclas
+  do Truco ficam desligadas. host.release() desfaz as duas coisas, e host.onLeave(fn) para a partida
+  antes de o mapa sair.
 ]]
 local log = require("cacheta.ue.log")
 local gamerefs = require("cacheta.ue.gamerefs")
@@ -68,7 +72,8 @@ function host.isAtTable()
   return state.tbl ~= nil and valid(state.gm)
 end
 
--- Esconde tudo que é do Truco. Pode ser chamado de novo a qualquer momento (o vigia do jogo chama).
+-- Esconde tudo que é do Truco. Roda uma vez, no escuro, quando a mesa fica pronta: com as teclas do
+-- jogo engolidas o tutorial não avança, então nada novo aparece depois.
 function host.hideTruco()
   for _, c in ipairs(FindAllOf("CapoteTrucoCard") or {}) do
     if valid(c) then c:SetActorHiddenInGame(true) end
@@ -86,6 +91,132 @@ function host.hideTruco()
   for _, c in ipairs(FindAllOf("CapoteRiveSeatTagComponent") or {}) do
     if valid(c) then c:SetVisibility(false, true) end
   end
+end
+
+-- Cortina (gamerefs.loading = "loadingScreen", spike-fase2 Q9): a tela de carregamento do jogo,
+-- levantada logo depois de o mapa carregar (f2_t6_post), cobre a mesa até a Cacheta ficar pronta.
+-- Sem fade de entrada, para nenhum quadro do tutorial aparecer.
+local curtain = { up = false, fadeIn = nil }
+
+local function curtainUp()
+  local gi = FindFirstOf("CapoteGameInstance")
+  if not valid(gi) then return end
+  if not curtain.up then
+    curtain.fadeIn = gi.TravelLoadingFadeInDuration
+    gi.TravelLoadingFadeInDuration = 0
+  end
+  curtain.up = true
+  gi:ShowTravelLoadingScreen() -- de novo a cada mapa: uma troca de mapa tira a tela
+end
+
+local function curtainDown()
+  if not curtain.up then return end
+  curtain.up = false
+  local gi = FindFirstOf("CapoteGameInstance")
+  if not valid(gi) then return end
+  gi:HideTravelLoadingScreen(true)
+  if curtain.fadeIn then gi.TravelLoadingFadeInDuration = curtain.fadeIn end
+end
+
+-- Teclas do Truco (spike-fase2 Q5): sem o IMC_Truco, F, Q, C, X, G e 1–4 não fazem nada; um
+-- contexto da Cacheta por cima de todos engole as ações do jogo nas teclas da Cacheta (Shift mostraria
+-- a ordem das cartas do Truco, H o manual). O PlayerController continua vendo as teclas, e o
+-- input.lua as lê de lá.
+local keysOff = { trucoPriority = nil, swallow = nil, swallowOn = false, made = 0 }
+
+local function inputSubsystem()
+  local sub = FindFirstOf("EnhancedInputLocalPlayerSubsystem")
+  return valid(sub) and sub or nil
+end
+
+-- O contexto é criado uma vez (sob a GameInstance, que dura o jogo todo) e refeito se a Unreal o
+-- recolher; cada um com nome novo, para nunca trombar com um que ainda espera a coleta.
+local function swallowContext()
+  if valid(keysOff.swallow) then return keysOff.swallow end
+  local gi = FindFirstOf("CapoteGameInstance")
+  keysOff.made = keysOff.made + 1
+  local tag = "_" .. keysOff.made
+  local ia = StaticConstructObject(StaticFindObject("/Script/EnhancedInput.InputAction"), gi, FName("Cacheta_IA_Swallow" .. tag))
+  local imc = StaticConstructObject(StaticFindObject("/Script/EnhancedInput.InputMappingContext"), gi, FName("Cacheta_IMC_Swallow" .. tag))
+  for _, key in ipairs(gamerefs.swallow) do imc:MapKey(ia, { KeyName = FName(key) }) end
+  keysOff.swallow = imc
+  return imc
+end
+
+local function trucoKeysOff()
+  local sub = inputSubsystem()
+  if not sub then return end
+  local imc = StaticFindObject(gamerefs.trucoContext.path)
+  if gamerefs.trucoContext.remove and keysOff.trucoPriority == nil and valid(imc) then
+    local out = {}
+    if sub:HasMappingContext(imc, out) then
+      keysOff.trucoPriority = out.OutFoundPriority
+      sub:RemoveMappingContext(imc, {})
+    end
+  end
+  if #gamerefs.swallow > 0 and not keysOff.swallowOn then
+    sub:AddMappingContext(swallowContext(), gamerefs.swallowPriority, {})
+    keysOff.swallowOn = true
+  end
+end
+
+-- O inverso da entrada: o IMC_Truco volta, com a prioridade que tinha, e depois o contexto sai.
+local function trucoKeysBack()
+  local sub = inputSubsystem()
+  if keysOff.trucoPriority ~= nil then
+    local priority = keysOff.trucoPriority
+    keysOff.trucoPriority = nil
+    local imc = StaticFindObject(gamerefs.trucoContext.path)
+    if sub and valid(imc) then sub:AddMappingContext(imc, priority, {}) end
+  end
+  if keysOff.swallowOn then
+    keysOff.swallowOn = false
+    if sub and valid(keysOff.swallow) then sub:RemoveMappingContext(keysOff.swallow, {}) end
+  end
+end
+
+-- Saída (gamerefs.leave = "loadmap", spike-fase2 Q12): o gancho de antes da troca de mapa para a
+-- partida enquanto o mapa velho ainda existe. Armado só na mesa: a viagem até ela não é saída.
+local leave = { fn = nil, armed = false }
+local hooked = false
+
+local function installHooks()
+  if hooked then return end
+  hooked = true
+  RegisterLoadMapPostHook(function()
+    if state.entering then
+      local ok, err = pcall(curtainUp)
+      if not ok then log("erro: host: cortina: " .. tostring(err)) end
+    end
+  end)
+  RegisterLoadMapPreHook(function()
+    if not leave.armed then return end
+    leave.armed = false
+    log("host: o mapa vai trocar; encerrando a partida")
+    local ok, err = pcall(leave.fn)
+    if not ok then log("erro: host: saída: " .. tostring(err)) end
+  end)
+end
+
+-- fn roda uma vez por partida, antes de o mapa da mesa sair.
+function host.onLeave(fn)
+  leave.fn = fn
+  installHooks()
+end
+
+-- Devolve as teclas do Truco e tira a cortina. Pode ser chamado mais de uma vez.
+function host.release()
+  leave.armed = false
+  trucoKeysBack()
+  curtainDown()
+end
+
+-- O tutorial lê o E direto do teclado, fora dos contextos de entrada (sem o IMC_Player ele ainda
+-- avança: f2_t6_e). Sem o popup do primeiro aviso o E não tem o que avançar, e a partida do Truco
+-- continua congelada (f2_t6_dismiss).
+local function stopTutorial()
+  local sub = FindFirstOf("TrucoTutorialSubsystem")
+  if valid(sub) then sub:DismissPopup() end
 end
 
 -- O tutorial fica parado no primeiro aviso; só assume a mesa depois que ele aparece.
@@ -194,6 +325,7 @@ end
 -- onFail(reason), se dado, quando a mesa não fica pronta.
 function host.enter(onReady, onFail)
   if state.entering then return false end
+  installHooks()
   state.entering = true
   state.tbl, state.gm = nil, nil
   FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(TUTORIAL_VARIANT)
@@ -205,6 +337,7 @@ function host.enter(onReady, onFail)
     local ok, res = pcall(poll, now)
     if ok then return res end
     state.entering = false
+    pcall(curtainDown)
     log("erro: host: " .. tostring(res))
     if onFail then pcall(onFail, tostring(res)) end
     return true
@@ -220,17 +353,22 @@ function host.enter(onReady, onFail)
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
         host.hideTruco()
+        stopTutorial()
+        trucoKeysOff()
         local tbl, camRot = build(gm)
         takeCardsPose(tbl)
         takeSeatView(gm, camRot)
         state.tbl, state.gm = tbl, gm
+        leave.armed = leave.fn ~= nil
         log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
         local ok, err = pcall(onReady, tbl)
         if not ok then log("erro: host onReady: " .. tostring(err)) end
+        curtainDown() -- a mesa da Cacheta já está montada por trás
         return true
       end
     elseif ticks >= TIMEOUT_TICKS then
       state.entering = false
+      curtainDown()
       log("erro: host: a mesa não ficou pronta em 60 s")
       if onFail then pcall(onFail, "timeout") end
       return true

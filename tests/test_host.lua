@@ -84,3 +84,105 @@ t.test("camera_is_the_characters_own_looking_at_the_table", function()
   t.ok(math.abs(pc.rot.Yaw) < 1e-6, "olha para o centro: " .. tostring(pc.rot.Yaw))
   t.eq(pc.seatCamera, nil)
 end)
+
+-- Entrada sem piscar (spike-fase2 Q9; f2_t6_post): a tela de carregamento do jogo cobre a mesa
+-- do fim do carregamento do mapa até a mesa da Cacheta ficar pronta.
+t.test("entry_holds_the_loading_screen_until_ready", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  local gi = FindFirstOf("CapoteGameInstance")
+  host.enter(function() ue.events[#ue.events + 1] = "ready" end)
+  fakeue.loadMap(ue)
+  t.eq(ue.events, { "show" })
+  t.eq(gi.TravelLoadingFadeInDuration, 0) -- cobre de uma vez, sem fade de entrada
+  fakeue.advance(ue, 3)
+  t.eq(ue.events, { "show", "dismiss", "ready", "hide" }) -- o tutorial para no escuro
+  t.eq(gi.TravelLoadingFadeInDuration, 1)
+end)
+
+t.test("map_load_outside_entry_leaves_the_loading_screen_alone", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.loadMap(ue)
+  fakeue.advance(ue, 3)
+  fakeue.loadMap(ue) -- já na mesa: uma troca de mapa agora é saída, não entrada
+  t.eq(ue.events, { "show", "dismiss", "hide" })
+end)
+
+t.test("entry_failure_lifts_the_loading_screen", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  ue.first["TrucoTutorialSubsystem"] = fakeue.obj({ IsGameplayFrozen = function() return false end })
+  local host = require("cacheta.ue.host")
+  local failed
+  host.enter(function() end, function(reason) failed = reason end)
+  fakeue.loadMap(ue)
+  fakeue.advance(ue, 80) -- 200 checagens de ~0,3 s
+  t.eq(failed, "timeout")
+  t.eq(ue.events, { "show", "hide" })
+end)
+
+-- Teclas do Truco (spike-fase2 Q5): o IMC_Truco sai na mesa e um contexto da Cacheta, por cima de
+-- todos, engole as teclas do jogo que avançariam o tutorial; host.release() desfaz as duas coisas.
+t.test("truco_keys_off_at_ready_and_back_on_release", function()
+  local ue, host = seated()
+  local sub = FindFirstOf("EnhancedInputLocalPlayerSubsystem")
+  local gamerefs = require("cacheta.ue.gamerefs")
+  t.eq(#sub.calls, 2)
+  t.eq(sub.calls[1], "remove IMC_Truco")
+  t.ok(sub.calls[2]:find("^add Cacheta_IMC_Swallow") and sub.calls[2]:find(" 1000$"), sub.calls[2])
+  local swallow
+  for ctx in pairs(sub.contexts) do if ctx.name:find("^Cacheta_IMC_Swallow") then swallow = ctx end end
+  t.eq(swallow.keys, gamerefs.swallow)
+  host.release()
+  host.release() -- de novo: nada muda
+  t.eq(#sub.calls, 4)
+  t.eq(sub.calls[3], "add IMC_Truco 100")
+  t.ok(sub.calls[4]:find("^remove Cacheta_IMC_Swallow"), sub.calls[4])
+  t.eq(ue.events, { "dismiss" }) -- sem cortina nesta entrada (sem troca de mapa): release não mexe nela
+end)
+
+t.test("truco_context_stays_when_remove_is_off", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  require("cacheta.ue.gamerefs").trucoContext.remove = false
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.advance(ue, 3)
+  host.release()
+  for _, call in ipairs(FindFirstOf("EnhancedInputLocalPlayerSubsystem").calls) do
+    t.ok(not call:find("IMC_Truco"), call)
+  end
+end)
+
+-- Saída por troca de mapa (spike-fase2 Q12): a partida para antes de o mapa sair, uma vez.
+t.test("map_change_stops_the_match_before_unload", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  local stops = 0
+  host.onLeave(function() stops = stops + 1 end)
+  host.enter(function() end)
+  fakeue.loadMap(ue) -- a viagem até a mesa não é saída
+  fakeue.advance(ue, 3)
+  t.eq(stops, 0)
+  fakeue.loadMap(ue)
+  t.eq(stops, 1)
+  fakeue.loadMap(ue)
+  t.eq(stops, 1)
+end)
+
+-- O tutorial lê o E direto do teclado (nem sem o IMC_Player ele para: f2_t6_e): sem o popup,
+-- o E não tem o que avançar e a partida continua congelada.
+t.test("tutorial_popup_dismissed_at_ready_so_e_cannot_advance_it", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local tutorial = FindFirstOf("TrucoTutorialSubsystem")
+  local host = require("cacheta.ue.host")
+  host.enter(function() ue.events[#ue.events + 1] = "ready" end)
+  fakeue.advance(ue, 3)
+  t.eq(ue.events, { "dismiss", "ready" })
+end)
