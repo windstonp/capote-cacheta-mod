@@ -1,0 +1,23 @@
+local t = require("t"); local handorder = require("cacheta.handorder")
+local function C(id) return { id = id, rank = id, suit = "S" } end
+local function ids(l) local o = {} for i, c in ipairs(l) do o[i] = c.id end return o end
+
+t.test("sync_keeps_player_order_and_appends_new_card_at_right", function()
+  t.eq(ids(handorder.sync({ C(3), C(1), C(2) }, { C(1), C(2), C(3), C(4) })), { 3, 1, 2, 4 })
+end)
+t.test("sync_drops_cards_that_left_the_hand", function()
+  t.eq(ids(handorder.sync({ C(3), C(1), C(2) }, { C(1), C(3) })), { 3, 1 })
+end)
+t.test("sync_of_empty_order_takes_hand_order", function()
+  t.eq(ids(handorder.sync({}, { C(2), C(1) })), { 2, 1 })
+end)
+t.test("move_shifts_neighbours", function()
+  t.eq(ids(handorder.move({ C(1), C(2), C(3), C(4) }, 1, 3)), { 2, 3, 1, 4 })
+end)
+t.test("move_clamps_to_ends", function()
+  t.eq(ids(handorder.move({ C(1), C(2), C(3) }, 3, 9)), { 1, 2, 3 })
+  t.eq(ids(handorder.move({ C(1), C(2), C(3) }, 2, 0)), { 2, 1, 3 })
+end)
+t.test("index_of_finds_card_or_nil", function()
+  t.eq({ handorder.indexOf({ C(4), C(7) }, 7), handorder.indexOf({ C(4) }, 9) }, { 2, nil })
+end)

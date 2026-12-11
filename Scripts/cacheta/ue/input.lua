@@ -1,6 +1,7 @@
 --[[
-  Entrada: clique do mouse, B e F10, lidos do PlayerController a cada quadro no relógio
-  (game thread). RegisterKeyBind roda o callback numa thread do UE4SS: Lua fora da game thread
+  Entrada: as teclas do jogo (gamerefs.keys: A/D, E, B, Shift) e o mouse, lidos do PlayerController
+  a cada quadro no relógio (game thread). O F10 é do jogo (a TV do bar).
+  RegisterKeyBind roda o callback numa thread do UE4SS: Lua fora da game thread
   no mesmo estado é o que corrompeu o registro na Tarefa 10, então não é usado.
   A carta clicada é escolhida pela tela: os 4 cantos de cada carta clicável são projetados e o
   ponto do mouse é testado contra esses quadriláteros (controls.pick). O Plane da carta tem
@@ -11,6 +12,7 @@ local cardview = require("cacheta.ue.cardview")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
 local presses = require("cacheta.presses")
+local gamerefs = require("cacheta.ue.gamerefs")
 
 local input = {}
 
@@ -65,21 +67,40 @@ function input.targetAt(x, y)
   return controls.pick({ X = x, Y = y }, list)
 end
 
-local function onClick()
-  local c = state.c
-  if not c or not c.active then return end
-  local pc = playerController()
-  if not pc then return end
+local function mouseTarget(pc)
   local m = {}
-  if not pc:GetMousePosition(m, m) then return end
-  c:click(input.targetAt(m.LocationX, m.LocationY))
+  if not pc:GetMousePosition(m, m) then return nil end
+  return input.targetAt(m.LocationX, m.LocationY)
+end
+
+-- Botão esquerdo: guarda o alvo ao apertar; ao soltar sobre outra carta é arrasto, senão clique.
+local function onMousePress(pc) state.mouseFrom = mouseTarget(pc) end
+local function onMouseRelease(pc)
+  local from = state.mouseFrom
+  state.mouseFrom = nil
+  local to = mouseTarget(pc)
+  if from and to and from.kind == "card" and to.kind == "card" and from.card.id ~= to.card.id then
+    state.c:drag(from, to)
+  else
+    state.c:click(from)
+  end
+end
+
+local K = gamerefs.keys
+local function shiftDown(pc) return pc:IsInputKeyDown(state.shiftKey) end
+local function side(dir)
+  return function(pc) state.c:press(shiftDown(pc) and (dir == "left" and "moveLeft" or "moveRight") or dir) end
 end
 
 local KEYS = {
-  { name = "LeftMouseButton", fire = onClick },
-  { name = "B", fire = function() state.c:key("B") end },
-  { name = "F10", fire = function() state.c:key("F10") end },
+  { name = K.left, fire = side("left") },
+  { name = K.right, fire = side("right") },
+  { name = gamerefs.keyAliases.left, fire = side("left") },
+  { name = gamerefs.keyAliases.right, fire = side("right") },
+  { name = K.confirm, fire = function() state.c:press("confirm") end },
+  { name = K.bater, fire = function() state.c:press("bater") end },
 }
+local MOUSE = { KeyName = FName("LeftMouseButton") }
 
 local function poll()
   local c = state.c
@@ -90,12 +111,26 @@ local function poll()
   -- o menu de pausa pode deixar o modo Game ao fechar (e aí o 1º clique captura o mouse)
   if state.wasBlocked and not blocked and state.cursor then input.setCursor(true) end
   state.wasBlocked = blocked
+  state.shiftKey = state.shiftKey or { KeyName = FName(K.shift) }
   for _, k in ipairs(KEYS) do
     k.key = k.key or { KeyName = FName(k.name) }
     -- o detector anda mesmo bloqueado, para um toque da pausa não disparar ao voltar
     if state.presses:update(k.name, pc:IsInputKeyDown(k.key), pc:WasInputKeyJustPressed(k.key)) and not blocked then
-      local ok, err = pcall(k.fire)
+      local ok, err = pcall(k.fire, pc)
       if not ok then log("erro: input " .. k.name .. ": " .. tostring(err)) end
+    end
+  end
+  local down = pc:IsInputKeyDown(MOUSE)
+  if state.presses:update("LeftMouseButton", down, pc:WasInputKeyJustPressed(MOUSE)) and not blocked then
+    state.mouseHeld = true
+    local ok, err = pcall(onMousePress, pc)
+    if not ok then log("erro: input clique: " .. tostring(err)) end
+  end
+  if state.mouseHeld and not down then
+    state.mouseHeld = false
+    if not blocked then
+      local ok, err = pcall(onMouseRelease, pc)
+      if not ok then log("erro: input clique: " .. tostring(err)) end
     end
   end
 end

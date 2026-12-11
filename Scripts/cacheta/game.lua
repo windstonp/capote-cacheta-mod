@@ -34,19 +34,11 @@ local after = pausable.wrap(function(seconds, fn) clock.after(seconds, fn) end, 
 local function ensureControls()
   if state.controls then return state.controls end
   state.controls = controls.new({
-    onDraw = function(pile)
-      if state.view then state.view:select(nil) end
-      if state.director then state.director:humanDraw(pile) end
-    end,
-    onSelect = function(card) if state.view then state.view:select(card) end end,
-    onDiscard = function(card)
-      if state.director then
-        local ok = state.director:humanDiscard(card.id)
-        if not ok and state.view then state.view:select(nil) end
-      end
-    end,
+    onDraw = function(pile) if state.director then state.director:humanDraw(pile) end end,
+    onDiscard = function(card) if state.director then state.director:humanDiscard(card.id) end end,
     onBater = function() if state.director then state.director:humanBater() end end,
-    onQuit = function() game.quit() end,
+    onFocus = function(f) if state.view then state.view:focus(f) end end,
+    onReorder = function(id, to) if state.view then state.view:reorder(id, to) end end,
   })
   input.install(state.controls)
   input.setBlocked(host.isPaused)
@@ -85,7 +77,12 @@ function game.start(opts)
     end
     local cfg = setmetatable({ LIVES = opts.lives or config.LIVES }, { __index = config })
     local match = Match.new({ players = players, rand = rng.new(opts.seed or os.time()), config = cfg })
-    local view = View.new(tbl, { humanSeat = humanSeat, after = after })
+    local view = View.new(tbl, {
+      humanSeat = humanSeat,
+      after = after,
+      onHand = function(order) c:setHand(order) end,
+      onTurn = function(turn) c:setTurn(turn) end,
+    })
     -- quando a tela de vencedor termina, a partida acaba e volta ao menu
     local baseMatchOver = view.matchOver
     view.matchOver = function(v, winner, m)
@@ -137,7 +134,7 @@ end
 -- Para o console de dev: a partida em curso.
 function game.debug() return { director = state.director, view = state.view, controls = state.controls } end
 
--- Sai da partida (F10 ou fim) e volta ao menu.
+-- Sai da partida (fim da partida ou SAIR DA PARTIDA na pausa) e volta ao menu.
 function game.quit()
   local wasAtTable = host.isAtTable()
   game.stop()

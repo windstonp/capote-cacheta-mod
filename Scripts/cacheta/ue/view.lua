@@ -5,6 +5,7 @@
 local cardview = require("cacheta.ue.cardview")
 local hud = require("cacheta.ue.hud")
 local fan = require("cacheta.fan")
+local handorder = require("cacheta.handorder")
 local log = require("cacheta.ue.log")
 
 local DEAL_STEP, DEAL_EXTRA = 0.05, 0.5
@@ -14,7 +15,9 @@ local RELAYOUT = 0.25
 local ROUND_END, MATCH_OVER = 3.0, 5.0
 local DRAWN_ROUND = 2.0
 local STACK = 0.04            -- cm entre cartas empilhadas
-local LIFT_SELECTED = 4       -- cm para cima no leque
+local LIFT_SELECTED = 4       -- cm para cima no leque (a carta em foco)
+local PILE_LIFT = 1           -- cm acima da pilha (a carta do topo da pilha em foco)
+local FOCUS_MOVE = 0.12
 local MELD_SCALE = 0.8        -- jogos abertos na mesa no fim da rodada
 local MELD_STEP_X, MELD_STEP_Y, MELD_LIFT = 6, 12, 5 -- acima das pilhas (o monte cheio tem ~3 cm)
 
@@ -23,15 +26,21 @@ View.__index = View
 
 local ZERO_ROT = { Pitch = 0, Yaw = 0, Roll = 0 }
 
--- opts = { humanSeat = integer|nil, after = fun(seconds, fn) }
+local function noop() end
+
+-- opts = { humanSeat = integer|nil, after = fun(seconds, fn), onHand = fun(order)?, onTurn = fun(turn)? }
+-- onHand recebe a sua mão na ordem escolhida; onTurn recebe a fase da sua vez.
 function View.new(tbl, opts)
   local self = setmetatable({
     tbl = tbl,
     humanSeat = opts.humanSeat,
     after = opts.after,
+    onHand = opts.onHand or noop,
+    onTurn = opts.onTurn or noop,
     round = nil,
     humanOrder = {},
-    selected = nil,
+    focused = nil,      -- carta da sua mão em foco
+    focusedPile = nil,  -- "monte" | "lixo" em foco
     dealing = false,
     alive = true,
     token = 0,
@@ -61,18 +70,37 @@ end
 
 local function jitter(card) return ((card.id * 37) % 11 - 5) * 1.5 end
 
+-- Lugar da k-ésima carta de uma pilha de n; a do topo sobe se a pilha está em foco.
+function View:pileSlot(pile, k, n, yaw)
+  local x = stacked(k, yaw)
+  if self.focusedPile == pile and k == n then x.loc.Z = x.loc.Z + PILE_LIFT end
+  return x
+end
+
 function View:layoutMonte(seconds)
-  for k, c in ipairs(self.round.monte) do cardview.place(c, self.tbl.monte, stacked(k), false, seconds) end
+  local monte = self.round.monte
+  for k, c in ipairs(monte) do cardview.place(c, self.tbl.monte, self:pileSlot("monte", k, #monte), false, seconds) end
 end
 
 function View:layoutLixo(seconds)
-  for k, c in ipairs(self.round.lixo) do cardview.place(c, self.tbl.lixo, stacked(k, jitter(c)), true, seconds) end
+  local lixo = self.round.lixo
+  for k, c in ipairs(lixo) do
+    cardview.place(c, self.tbl.lixo, self:pileSlot("lixo", k, #lixo, jitter(c)), true, seconds)
+  end
+end
+
+-- Só as cartas do topo (o foco mudou).
+function View:layoutPileTops(seconds)
+  local monte, lixo = self.round.monte, self.round.lixo
+  local m, l = monte[#monte], lixo[#lixo]
+  if m then cardview.place(m, self.tbl.monte, self:pileSlot("monte", #monte, #monte), false, seconds) end
+  if l then cardview.place(l, self.tbl.lixo, self:pileSlot("lixo", #lixo, #lixo, jitter(l)), true, seconds) end
 end
 
 function View:humanSlot(i, n)
   local x = fan.slots(n)[i]
   local c = self.humanOrder[i]
-  if self.selected and c and c.id == self.selected.id then
+  if self.focused and c and c.id == self.focused.id then
     x = { loc = { X = x.loc.X, Y = x.loc.Y + LIFT_SELECTED, Z = x.loc.Z }, rot = x.rot }
   end
   return x
@@ -107,11 +135,27 @@ function View:layoutSeat(seat, seconds)
   if seat == self.humanSeat then self:layoutHuman(seconds) else self:layoutBot(seat, seconds) end
 end
 
--- Seleção (1º clique numa carta da sua mão) ----------------------------------------
+-- Foco e ordem da mão ------------------------------------------------------------------
 
-function View:select(card)
-  self.selected = card
-  if not self.dealing and self.round then self:layoutHuman(0.12) end
+-- focus = { kind = "card", card } | { kind = "pile", pile } | nil: a carta em foco sobe no leque;
+-- a pilha em foco sobe a carta do topo.
+function View:focus(f)
+  local card = f and f.kind == "card" and f.card or nil
+  local pile = f and f.kind == "pile" and f.pile or nil
+  local cardChanged = (self.focused and self.focused.id) ~= (card and card.id)
+  local pileChanged = self.focusedPile ~= pile
+  self.focused, self.focusedPile = card, pile
+  if not self.round or self.dealing then return end
+  if cardChanged then self:layoutHuman(FOCUS_MOVE) end
+  if pileChanged then self:layoutPileTops(FOCUS_MOVE) end
+end
+
+-- Leva uma carta da sua mão para a posição toIndex. Ignorado enquanto distribui.
+function View:reorder(cardId, toIndex)
+  if not self.round or self.dealing then return end
+  self.humanOrder = handorder.move(self.humanOrder, cardId, toIndex)
+  self:layoutHuman(FOCUS_MOVE)
+  self.onHand(self.humanOrder)
 end
 
 -- Alvos clicáveis, do topo para baixo: sua mão (da direita para a esquerda), lixo, monte.
@@ -133,7 +177,7 @@ end
 function View:roundStarted(round, match)
   self.token = self.token + 1
   self.round = round
-  self.selected = nil
+  self.focused, self.focusedPile = nil, nil
   self.humanOrder = {}
   self.dealing = true
   -- todas as cartas começam no monte, de costas; a vira fica de frente na âncora dela
@@ -198,19 +242,17 @@ end
 
 function View:discarded(seat, card)
   local k = #self.round.lixo
-  cardview.place(card, self.tbl.lixo, stacked(k, jitter(card)), true, MOVE)
+  cardview.place(card, self.tbl.lixo, self:pileSlot("lixo", k, k, jitter(card)), true, MOVE)
   if seat ~= self.humanSeat then self:layoutBot(seat, RELAYOUT) end
   return MOVE
 end
 
 function View:handChanged(seat, hand)
   if seat ~= self.humanSeat then return end
-  self.humanOrder = hand
-  if self.selected then
-    local still = false
-    for _, c in ipairs(hand) do if c.id == self.selected.id then still = true end end
-    if not still then self.selected = nil end
-  end
+  -- a ordem que você escolheu fica; carta nova entra na ponta direita
+  self.humanOrder = handorder.sync(self.humanOrder, hand)
+  if self.focused and not handorder.indexOf(self.humanOrder, self.focused.id) then self.focused = nil end
+  self.onHand(self.humanOrder)
   if not self.dealing then self:layoutHuman(RELAYOUT) end
 end
 
@@ -219,7 +261,7 @@ function View:seatLabel(seat, text) hud.seat(seat, text) end
 
 -- Abre os jogos de quem bateu no centro da mesa, uma fileira por jogo.
 function View:roundEnded(result, match)
-  self.selected = nil
+  self.focused, self.focusedPile = nil, nil
   if result.draw then return DRAWN_ROUND end
   local rows = #result.melds
   for j, meld in ipairs(result.melds) do

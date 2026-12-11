@@ -9,4 +9,6 @@ return {
   LIVES_LOST_TEN = 2,
   BOT_DELAY = 0.9,
   BOT_NAMES = { "Zé", "Cida", "Tião" },
+  -- separador da linha de dicas (a fonte do jogo tem o "·": spike-fase2 Q6)
+  HINT_SEP = "  ·  ",
 }
