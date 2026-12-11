@@ -1,5 +1,7 @@
 --[[
-  Entrada: clique do mouse, B e F10.
+  Entrada: clique do mouse, B e F10, lidos do PlayerController a cada quadro no relógio
+  (game thread). RegisterKeyBind roda o callback numa thread do UE4SS: Lua fora da game thread
+  no mesmo estado é o que corrompeu o registro na Tarefa 10, então não é usado.
   A carta clicada é escolhida pela tela: os 4 cantos de cada carta clicável são projetados e o
   ponto do mouse é testado contra esses quadriláteros (controls.pick). O Plane da carta tem
   colisão sem espessura e o traço de Visibility atravessa a carta (ver ledger, Tarefa 9).
@@ -7,6 +9,8 @@
 local controls = require("cacheta.controls")
 local cardview = require("cacheta.ue.cardview")
 local log = require("cacheta.ue.log")
+local clock = require("cacheta.ue.clock")
+local presses = require("cacheta.presses")
 
 local input = {}
 
@@ -65,12 +69,23 @@ local function onClick()
   c:click(input.targetAt(m.LocationX, m.LocationY))
 end
 
-local function guarded(name, fn)
-  return function()
-    ExecuteInGameThread(function()
-      local ok, err = pcall(fn)
-      if not ok then log("erro: input " .. name .. ": " .. tostring(err)) end
-    end)
+local KEYS = {
+  { name = "LeftMouseButton", fire = onClick },
+  { name = "B", fire = function() state.c:key("B") end },
+  { name = "F10", fire = function() state.c:key("F10") end },
+}
+
+local function poll()
+  local c = state.c
+  if not c or not c.active then return end
+  local pc = playerController()
+  if not pc then return end
+  for _, k in ipairs(KEYS) do
+    k.key = k.key or { KeyName = FName(k.name) }
+    if state.presses:update(k.name, pc:IsInputKeyDown(k.key), pc:WasInputKeyJustPressed(k.key)) then
+      local ok, err = pcall(k.fire)
+      if not ok then log("erro: input " .. k.name .. ": " .. tostring(err)) end
+    end
   end
 end
 
@@ -79,9 +94,8 @@ function input.install(c)
   state.c = c
   if state.installed then return end
   state.installed = true
-  RegisterKeyBind(Key.LEFT_MOUSE_BUTTON, guarded("clique", onClick))
-  RegisterKeyBind(Key.B, guarded("B", function() if state.c then state.c:key("B") end end))
-  RegisterKeyBind(Key.F10, guarded("F10", function() if state.c then state.c:key("F10") end end))
+  state.presses = presses.new()
+  clock.every(function() poll(); return false end)
 end
 
 function input.setCursor(on)

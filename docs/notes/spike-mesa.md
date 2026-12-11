@@ -67,3 +67,17 @@
   - Somar `clicks` em `Armario_C.tab4` (BARALHO) não troca a aba.
 - Por isso `fan_data.lua` é gerado por cálculo (arco de raio 40 cm, 6° entre cartas).
 - Os bots não usam o socket `card_socket_l` com a rotação dele: `host` monta `seats[i].hand` no socket, virado para o centro da mesa, e as cartas ficam com escala 0,6.
+
+## Threads (Tarefa 10)
+
+- `LoopAsync`, `ExecuteWithDelay` e os callbacks de `RegisterKeyBind` rodam Lua numa thread do UE4SS.
+  Com a game thread rodando Lua no mesmo estado ao mesmo tempo (animações, distribuição), o registro
+  do Lua se corrompe (`[Lua::Registry::get_function_ref] Ref was not function`, sem traceback) e o
+  jogo cai (dump em `ue4ss/crash_*.dmp`) ou fecha sozinho.
+- Esta build tem laços da própria game thread: `LoopInGameThreadAfterFrames(n, fn)`,
+  `LoopInGameThreadWithDelay(ms, fn)`, `ExecuteInGameThreadAfterFrames`, `ExecuteInGameThreadWithDelay`,
+  `CancelDelayedAction(h)`, `IsValidDelayedActionHandle(h)`. O valor devolvido por `fn` não para o
+  laço; só `CancelDelayedAction` para.
+- O mod usa um único `LoopInGameThreadAfterFrames(1, ...)` (`cacheta.ue.clock`) para esperas,
+  animações e leitura de teclas (`IsInputKeyDown`/`WasInputKeyJustPressed` do PlayerController).
+- `os.clock()` no Windows (MSVC) mede tempo real desde o início do processo.

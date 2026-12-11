@@ -7,6 +7,7 @@
 ]]
 local cards = require("cacheta.cards")
 local log = require("cacheta.ue.log")
+local clock = require("cacheta.ue.clock")
 
 local cardview = {}
 
@@ -22,13 +23,11 @@ local QUERY_ONLY, ECC_VISIBILITY, ECR_BLOCK = 1, 0, 2
 local KEEP_WORLD = 1
 
 local pool = {} -- card.id -> { actor, card, faceUp }
-local tweens = {} -- card.id -> token da animação em curso (uma nova cancela a anterior)
-local STEP_MS = 16
+local tweens = {} -- card.id -> animação em curso no relógio (uma nova cancela a anterior)
 local state = { cls = nil }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
-local function gs() return StaticFindObject("/Script/Engine.Default__GameplayStatics") end
 
 -- A raiz do ator é o próprio mesh, com escala própria (0.183, 0.267, 0.183): escalas são relativas a ela.
 local baseScale = nil
@@ -113,39 +112,41 @@ local function detach(a)
   end
 end
 
--- Anima posição, rotação (slerp) e escala até target. O PlayMoveAnimation do jogo só move a posição.
+-- Anima posição, rotação (slerp) e escala até target, no relógio único (cacheta.ue.clock).
+-- O PlayMoveAnimation do jogo só move a posição.
+local function stopTween(id)
+  local h = tweens[id]
+  if h then clock.cancel(h) end
+  tweens[id] = nil
+end
+
 local function animate(id, a, target, toScale, seconds)
-  local token = {}
-  tweens[id] = token
+  stopTween(id)
   local l0, r0, s0 = a:K2_GetActorLocation(), a:K2_GetActorRotation(), a:GetActorScale3D()
   local fromLoc = { X = l0.X, Y = l0.Y, Z = l0.Z }
   local fromRot = { Pitch = r0.Pitch, Yaw = r0.Yaw, Roll = r0.Roll }
   local fromScale = { X = s0.X, Y = s0.Y, Z = s0.Z }
-  local w = world()
-  local t0 = gs():GetRealTimeSeconds(w)
-  local done = false
-  LoopAsync(STEP_MS, function()
-    if done then return true end
-    ExecuteInGameThread(function()
-      if done then return end
-      if tweens[id] ~= token or not valid(a) then done = true; return end
-      local u = math.min(1, (gs():GetRealTimeSeconds(w) - t0) / seconds)
-      local e = u * u * (3 - 2 * u)
-      local loc = km():VLerp(fromLoc, target.loc, e)
-      local rot = km():RLerp(fromRot, target.rot, e, true)
-      a:K2_SetActorLocationAndRotation(loc, rot, false, {}, false)
-      a:SetActorScale3D({
-        X = fromScale.X + (toScale.X - fromScale.X) * e,
-        Y = fromScale.Y + (toScale.Y - fromScale.Y) * e,
-        Z = fromScale.Z + (toScale.Z - fromScale.Z) * e,
-      })
-      if u >= 1 then
-        tweens[id] = nil
-        done = true
-      end
-    end)
+  local t0 = nil
+  local h
+  h = clock.every(function(now)
+    if tweens[id] ~= h then return true end
+    if not valid(a) then tweens[id] = nil; return true end
+    t0 = t0 or now
+    local u = math.min(1, (now - t0) / seconds)
+    local e = u * u * (3 - 2 * u)
+    a:K2_SetActorLocationAndRotation(km():VLerp(fromLoc, target.loc, e), km():RLerp(fromRot, target.rot, e, true), false, {}, false)
+    a:SetActorScale3D({
+      X = fromScale.X + (toScale.X - fromScale.X) * e,
+      Y = fromScale.Y + (toScale.Y - fromScale.Y) * e,
+      Z = fromScale.Z + (toScale.Z - fromScale.Z) * e,
+    })
+    if u >= 1 then
+      tweens[id] = nil
+      return true
+    end
     return false
   end)
+  tweens[id] = h
 end
 
 -- Põe a carta em parentXf ∘ localXf (no mundo). seconds > 0 anima. scale (padrão 1) vale para
@@ -162,7 +163,7 @@ function cardview.place(card, parentXf, localXf, faceUp, seconds, scale)
   if seconds and seconds > 0 then
     animate(card.id, a, target, scaled(k), seconds)
   else
-    tweens[card.id] = nil
+    stopTween(card.id)
     a:K2_SetActorLocationAndRotation(target.loc, target.rot, false, {}, false)
     a:SetActorScale3D(scaled(k))
   end
@@ -173,6 +174,7 @@ function cardview.destroyAll()
   for _, a in ipairs(FindAllOf(CARD_CLASS_NAME) or {}) do
     if valid(a) then a:K2_DestroyActor() end
   end
+  for id in pairs(tweens) do stopTween(id) end
   pool = {}
   tweens = {}
 end

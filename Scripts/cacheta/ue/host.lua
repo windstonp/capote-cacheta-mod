@@ -12,6 +12,7 @@
 ]]
 local log = require("cacheta.ue.log")
 local fan_data = require("cacheta.fan_data")
+local clock = require("cacheta.ue.clock")
 
 local host = {}
 
@@ -160,30 +161,33 @@ function host.enter(onReady)
   state.tbl = nil
   FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(TUTORIAL_VARIANT)
   log("host: indo para a mesa")
-  local ticks, readyTicks = 0, 0
-  LoopAsync(POLL_MS, function()
-    ExecuteInGameThread(function()
-      if not state.entering then return end
-      ticks = ticks + 1
-      local gm = FindFirstOf("CapoteTrucoGameMode")
-      if worldName():find(TABLE_WORLD, 1, true) and valid(gm) and allSeated(gm) and tutorialFrozen() then
-        readyTicks = readyTicks + 1
-        if readyTicks >= SETTLE_TICKS then
-          state.entering = false
-          host.hideTruco()
-          local tbl, camLoc, camRot = build(gm)
-          state.cam = takeCamera(gm, camLoc, camRot)
-          state.tbl = tbl
-          log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
-          local ok, err = pcall(onReady, tbl)
-          if not ok then log("erro: host onReady: " .. tostring(err)) end
-        end
-      elseif ticks >= TIMEOUT_TICKS then
+  local ticks, readyTicks, nextPoll = 0, 0, 0
+  -- verifica a cada POLL_MS no relógio único (game thread)
+  clock.every(function(now)
+    if not state.entering then return true end
+    if now < nextPoll then return false end
+    nextPoll = now + POLL_MS / 1000
+    ticks = ticks + 1
+    local gm = FindFirstOf("CapoteTrucoGameMode")
+    if worldName():find(TABLE_WORLD, 1, true) and valid(gm) and allSeated(gm) and tutorialFrozen() then
+      readyTicks = readyTicks + 1
+      if readyTicks >= SETTLE_TICKS then
         state.entering = false
-        log("erro: host: a mesa não ficou pronta em 60 s")
+        host.hideTruco()
+        local tbl, camLoc, camRot = build(gm)
+        state.cam = takeCamera(gm, camLoc, camRot)
+        state.tbl = tbl
+        log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
+        local ok, err = pcall(onReady, tbl)
+        if not ok then log("erro: host onReady: " .. tostring(err)) end
+        return true
       end
-    end)
-    return not state.entering and ticks > 0
+    elseif ticks >= TIMEOUT_TICKS then
+      state.entering = false
+      log("erro: host: a mesa não ficou pronta em 60 s")
+      return true
+    end
+    return false
   end)
   return true
 end
