@@ -91,6 +91,13 @@ function cardview.actorOf(card)
   return a
 end
 
+-- Ator já criado para a carta, sem criar um novo (nil se não houver).
+function cardview.existing(card)
+  local e = pool[card.id]
+  if e and valid(e.actor) then return e.actor end
+  return nil
+end
+
 function cardview.cardAt(actor)
   if not valid(actor) then return nil end
   local addr = actor:GetAddress()
