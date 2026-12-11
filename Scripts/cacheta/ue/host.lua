@@ -49,6 +49,20 @@ local function xf(loc, rot)
   return { loc = { X = loc.X, Y = loc.Y, Z = loc.Z }, rot = { Pitch = rot.Pitch, Yaw = rot.Yaw, Roll = rot.Roll } }
 end
 
+-- Menu de pausa do Capote aberto (ele não pausa o mundo: IsGamePaused fica falso). O widget
+-- CapoteRivePause fica sempre "visível"; o que muda é o Board dele (Hidden ↔ Visible).
+local pause = { widget = nil, lookAgainAt = 0 }
+function host.isPaused()
+  if not valid(pause.widget) then
+    if os.clock() < pause.lookAgainAt then return false end
+    pause.lookAgainAt = os.clock() + 1
+    pause.widget = FindFirstOf("CapoteRivePause")
+    if not valid(pause.widget) then return false end
+  end
+  local board = pause.widget.Board
+  return valid(board) and board:IsVisible()
+end
+
 function host.isAtTable()
   return state.tbl ~= nil and worldName():find(TABLE_WORLD, 1, true) ~= nil
 end
@@ -58,12 +72,16 @@ function host.hideTruco()
   for _, c in ipairs(FindAllOf("CapoteTrucoCard") or {}) do
     if valid(c) then c:SetActorHiddenInGame(true) end
   end
-  for _, name in ipairs({ "CapoteRiveTrucoHud", "CapoteRiveTrucoHudShell" }) do
-    local w = FindFirstOf(name)
-    if valid(w) and w:GetVisibility() ~= 1 then w:SetVisibility(1) end
+  -- W_Tutorial_C: dicas do tutorial ("aperte Shift...") que aparecem quando o E avança os passos
+  for _, name in ipairs({ "CapoteRiveTrucoHud", "CapoteRiveTrucoHudShell", "W_Tutorial_C" }) do
+    for _, w in ipairs(FindAllOf(name) or {}) do
+      if valid(w) and w:GetVisibility() ~= 1 then w:SetVisibility(1) end
+    end
   end
-  local popup = FindFirstOf("BP_TutorialWidget_C")
-  if valid(popup) then popup:SetActorHiddenInGame(true) end
+  -- cada passo do tutorial (o E avança) cria um balão novo: esconde todos
+  for _, popup in ipairs(FindAllOf("BP_TutorialWidget_C") or {}) do
+    if valid(popup) and not popup.bHidden then popup:SetActorHiddenInGame(true) end
+  end
   for _, c in ipairs(FindAllOf("CapoteRiveSeatTagComponent") or {}) do
     if valid(c) then c:SetVisibility(false, true) end
   end
@@ -154,8 +172,9 @@ local function takeCamera(gm, camLoc, camRot)
   return cam
 end
 
--- Leva o jogador à mesa. onReady(tbl) roda na game thread quando a mesa está parada e limpa.
-function host.enter(onReady)
+-- Leva o jogador à mesa. onReady(tbl) roda na game thread quando a mesa está parada e limpa;
+-- onFail(reason), se dado, quando a mesa não fica pronta.
+function host.enter(onReady, onFail)
   if state.entering then return false end
   state.entering = true
   state.tbl = nil
@@ -163,7 +182,16 @@ function host.enter(onReady)
   log("host: indo para a mesa")
   local ticks, readyTicks, nextPoll = 0, 0, 0
   -- verifica a cada POLL_MS no relógio único (game thread)
+  local poll
   clock.every(function(now)
+    local ok, res = pcall(poll, now)
+    if ok then return res end
+    state.entering = false
+    log("erro: host: " .. tostring(res))
+    if onFail then pcall(onFail, tostring(res)) end
+    return true
+  end)
+  poll = function(now)
     if not state.entering then return true end
     if now < nextPoll then return false end
     nextPoll = now + POLL_MS / 1000
@@ -185,10 +213,11 @@ function host.enter(onReady)
     elseif ticks >= TIMEOUT_TICKS then
       state.entering = false
       log("erro: host: a mesa não ficou pronta em 60 s")
+      if onFail then pcall(onFail, "timeout") end
       return true
     end
     return false
-  end)
+  end
   return true
 end
 

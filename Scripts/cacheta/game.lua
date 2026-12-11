@@ -10,9 +10,11 @@ local controls = require("cacheta.controls")
 local host = require("cacheta.ue.host")
 local View = require("cacheta.ue.view")
 local safeview = require("cacheta.safeview")
+local pausable = require("cacheta.pausable")
 local cardview = require("cacheta.ue.cardview")
 local hud = require("cacheta.ue.hud")
 local input = require("cacheta.ue.input")
+local consolekeys = require("cacheta.ue.consolekeys")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
 
@@ -22,8 +24,10 @@ local HUMAN_NAME = "Você"
 
 local state = { active = false, entering = false, token = 0, director = nil, view = nil, controls = nil }
 
--- Esperas no relógio único (erros vão para o log pelo agendador).
-local function after(seconds, fn) clock.after(seconds, fn) end
+-- Esperas no relógio único (erros vão para o log pelo agendador). Com o menu de pausa aberto,
+-- a partida espera.
+local PAUSE_POLL = 0.1
+local after = pausable.wrap(function(seconds, fn) clock.after(seconds, fn) end, host.isPaused, PAUSE_POLL)
 
 
 -- Controles: criados uma vez; os handlers falam com a partida da vez (se houver).
@@ -45,10 +49,17 @@ local function ensureControls()
     onQuit = function() game.quit() end,
   })
   input.install(state.controls)
+  input.setBlocked(host.isPaused)
   return state.controls
 end
 
 function game.isActive() return state.active or state.entering end
+
+-- Já na mesa (não só a caminho dela).
+function game.isPlaying() return state.active end
+
+-- Liga os controles (uma vez, quando o mod carrega).
+function game.install() ensureControls() end
 
 -- opts (opcional, para testes): { botsOnly = true, lives = n, seed = n }
 function game.start(opts)
@@ -89,24 +100,37 @@ function game.start(opts)
     input.setCandidates(function() return view:candidates() end)
     c:setActive(true)
     input.setCursor(true)
+    if consolekeys.release("F10") then log("partida: F10 fora do console da Unreal até o fim da partida") end
     log("partida: começou (" .. (humanSeat and "você + 3 bots" or "só bots") .. ")")
     state.director:start()
+  end, function(reason)
+    if state.token ~= token then return end
+    state.entering = false
+    log("partida: não deu para chegar à mesa (" .. tostring(reason) .. ")")
   end)
   return true
+end
+
+-- Cada etapa da limpeza roda mesmo se outra falhar.
+local function step(name, fn)
+  local ok, err = pcall(fn)
+  if not ok then log("erro: parar (" .. name .. "): " .. tostring(err)) end
 end
 
 function game.stop()
   if not state.active and not state.entering then return end
   state.token = state.token + 1
   state.active, state.entering = false, false
-  if state.director then state.director:stop() end
-  if state.view then state.view:dispose() end
+  local director, view = state.director, state.view
   state.director, state.view = nil, nil
-  if state.controls then state.controls:setActive(false) end
-  input.setCandidates(function() return {} end)
-  input.setCursor(false)
-  cardview.destroyAll()
-  hud.clear()
+  step("diretor", function() if director then director:stop() end end)
+  step("view", function() if view then view:dispose() end end)
+  step("controles", function() if state.controls then state.controls:setActive(false) end end)
+  step("alvos", function() input.setCandidates(function() return {} end) end)
+  step("cursor", function() input.setCursor(false) end)
+  step("console", function() consolekeys.restore() end)
+  step("cartas", function() cardview.destroyAll() end)
+  step("textos", function() hud.clear() end)
   log("partida encerrada")
 end
 

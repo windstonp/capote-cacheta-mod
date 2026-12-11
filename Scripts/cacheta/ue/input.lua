@@ -19,7 +19,7 @@ local CORNERS = {
   { X = -50, Y = -50, Z = 0 }, { X = 50, Y = -50, Z = 0 }, { X = 50, Y = 50, Z = 0 }, { X = -50, Y = 50, Z = 0 },
 }
 
-local state = { c = nil, candidates = function() return {} end, installed = false }
+local state = { c = nil, candidates = function() return {} end, blocked = function() return false end, installed = false }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
@@ -33,6 +33,9 @@ end
 
 -- fn() -> { { card = Card, target = Target }, ... }, do topo para baixo. Definido pelo jogo (game.lua).
 function input.setCandidates(fn) state.candidates = fn end
+
+-- fn() -> true enquanto cliques e teclas devem ser ignorados (menu de pausa aberto).
+function input.setBlocked(fn) state.blocked = fn end
 
 local function quadOf(pc, actor)
   local t = actor:GetTransform()
@@ -80,9 +83,11 @@ local function poll()
   if not c or not c.active then return end
   local pc = playerController()
   if not pc then return end
+  local blocked = state.blocked()
   for _, k in ipairs(KEYS) do
     k.key = k.key or { KeyName = FName(k.name) }
-    if state.presses:update(k.name, pc:IsInputKeyDown(k.key), pc:WasInputKeyJustPressed(k.key)) then
+    -- o detector anda mesmo bloqueado, para um toque da pausa não disparar ao voltar
+    if state.presses:update(k.name, pc:IsInputKeyDown(k.key), pc:WasInputKeyJustPressed(k.key)) and not blocked then
       local ok, err = pcall(k.fire)
       if not ok then log("erro: input " .. k.name .. ": " .. tostring(err)) end
     end
@@ -95,14 +100,27 @@ function input.install(c)
   if state.installed then return end
   state.installed = true
   state.presses = presses.new()
-  clock.every(function() poll(); return false end)
+  -- laço longo: um erro só vai para o log (o agendador tiraria um ticker que falha)
+  clock.every(function()
+    local ok, err = pcall(poll)
+    if not ok then log("erro: input: " .. tostring(err)) end
+    return false
+  end)
 end
 
+-- Cursor livre na partida. No modo Game o primeiro clique faz o viewport capturar o mouse e o
+-- GetMousePosition para de acompanhar o cursor (Tarefa 11): por isso GameAndUI sem trava.
 function input.setCursor(on)
   local pc = playerController()
-  if pc then
-    pc.bShowMouseCursor = on
-    pc.bEnableClickEvents = on
+  if not pc then return end
+  pc.bShowMouseCursor = on
+  pc.bEnableClickEvents = on
+  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+  if not valid(wbl) then return end
+  if on then
+    wbl:SetInputMode_GameAndUIEx(pc, nil, 0, false, false) -- 0 = EMouseLockMode::DoNotLock
+  else
+    wbl:SetInputMode_GameOnly(pc, false)
   end
 end
 

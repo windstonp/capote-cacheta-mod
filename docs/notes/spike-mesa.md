@@ -81,3 +81,15 @@
 - O mod usa um único `LoopInGameThreadAfterFrames(1, ...)` (`cacheta.ue.clock`) para esperas,
   animações e leitura de teclas (`IsInputKeyDown`/`WasInputKeyJustPressed` do PlayerController).
 - `os.clock()` no Windows (MSVC) mede tempo real desde o início do processo.
+
+## Entrada, pausa e tutorial (Tarefa 11)
+
+- Mouse: no modo de entrada Game, o primeiro clique faz o viewport capturar o mouse e o
+  `GetMousePosition` para de acompanhar o cursor. Na partida: `WidgetBlueprintLibrary:SetInputMode_GameAndUIEx(pc, nil, 0, false, false)`.
+- O ConsoleEnabler do UE4SS põe o F10 em `InputSettings.ConsoleKeys` (Tab, Caret, Tilde, F10): o
+  console come o F10. Na partida a Cacheta tira o F10 dessa lista e devolve ao parar.
+- Menu de pausa: `CapoteRivePause` (no GameInstance) fica sempre visível; aberto = `Board` visível.
+  `IsGamePaused` continua falso, então a Cacheta segura as esperas e ignora cliques sozinha.
+- Esc → SAIR DO TUTORIAL → SAIR leva ao menu; o vigia do mod percebe a mesa sumir e para a partida.
+- E avança o tutorial escondido (balões `BP_TutorialWidget_C` novos e a dica `W_Tutorial_C`); depois
+  de 25 toques o tutorial continua congelado e sem cartas do Truco. O vigia esconde tudo a cada 0,5 s.

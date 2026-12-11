@@ -170,9 +170,10 @@ function cardview.place(card, parentXf, localXf, faceUp, seconds, scale)
   pool[card.id].faceUp = faceUp
 end
 
+-- Destrói só as cartas que o mod criou (as do jogo, no menu ou no 21, ficam).
 function cardview.destroyAll()
-  for _, a in ipairs(FindAllOf(CARD_CLASS_NAME) or {}) do
-    if valid(a) then a:K2_DestroyActor() end
+  for _, v in pairs(pool) do
+    if valid(v.actor) then v.actor:K2_DestroyActor() end
   end
   for id in pairs(tweens) do stopTween(id) end
   pool = {}
