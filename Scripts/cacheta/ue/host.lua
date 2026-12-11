@@ -10,7 +10,7 @@
     lixo: Xf                             -- ao lado do monte, do lado oposto ao da vira
     center: Xf                           -- centro da mesa, com o topo das cartas longe de você
     meldArea: Xf                         -- onde abrem os jogos de quem bateu (longe das pilhas)
-    cameraXf() -> Xf                     -- câmera fixa da Cacheta
+    cameraXf() -> Xf                     -- vista inicial do seu personagem (cabeça, olhando a mesa)
   }
 ]]
 local log = require("cacheta.ue.log")
@@ -31,14 +31,12 @@ local MELD_AWAY = 9
 -- Lixo: ao lado do monte, do lado oposto ao da vira (a DiscardAnchor do Truco fica atrás do monte e
 -- o esconde de quem joga; captura f2_t4_top). A carta girada (-30°) não encosta no monte a 8,5 cm.
 local LIXO_SIDE = 8.5
--- Câmera: a partir da cabeça do jogador, em direção ao centro e para cima.
-local CAM_FORWARD, CAM_UP = 12, 14
--- Ponto para onde a câmera olha: além do centro e um pouco acima, para pegar o rosto de quem está em frente.
-local CAM_AIM_AHEAD, CAM_AIM_UP = 25, 12
+-- A câmera é a do seu personagem (gamerefs.camera = "pawn"), presa à cabeça e girada pela
+-- ControlRotation: o mouse olha em volta, como no Truco. Começa olhando o centro da mesa.
 
 -- gm: o game mode da mesa que a Cacheta assumiu; se a mesa recarregar (mesmo mapa), ele some.
 -- poses: { { pawn, value } } com a pose de antes de a Cacheta sentar todos com as cartas.
-local state = { tbl = nil, cam = nil, gm = nil, entering = false, poses = {} }
+local state = { tbl = nil, gm = nil, entering = false, poses = {} }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 
@@ -150,12 +148,8 @@ local function build(gm)
     rot = centerXf.rot,
   }
 
-  local camLoc = { X = me.X + dx * CAM_FORWARD, Y = me.Y + dy * CAM_FORWARD, Z = me.Z + CAM_UP }
-  local km = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
-
-  local aim = { X = center.X + dx * CAM_AIM_AHEAD, Y = center.Y + dy * CAM_AIM_AHEAD, Z = center.Z + CAM_AIM_UP }
-  local look = km:FindLookAtRotation(camLoc, aim)
-  local camRot = { Pitch = look.Pitch, Yaw = look.Yaw, Roll = 0 }
+  local camLoc = { X = me.X, Y = me.Y, Z = me.Z }
+  local camRot = { Pitch = gamerefs.cameraPitch, Yaw = math.deg(math.atan(dy, dx)), Roll = 0 }
 
   return {
     seats = seats,
@@ -166,7 +160,7 @@ local function build(gm)
     lixo = lixoBeside(monte, vira, anchorXf(deck.DiscardAnchor).rot),
     deck = deck,
     cameraXf = function() return { loc = camLoc, rot = camRot } end,
-  }, camLoc, camRot
+  }, camRot
 end
 
 -- Todos sentados com as cartas na mesa, como no Truco (gamerefs.cardsPose).
@@ -189,13 +183,11 @@ function host.restorePose()
   state.poses = {}
 end
 
-local function takeCamera(gm, camLoc, camRot)
-  local cls = StaticFindObject("/Script/Engine.CameraActor")
-  local cam = gm:GetWorld():SpawnActor(cls, camLoc, camRot)
-  -- o SpawnActor embaralha a rotação: acerta depois de criar
-  cam:K2_SetActorLocationAndRotation(camLoc, camRot, false, {}, false)
-  gm:GetControllerForSeat(0):SetViewTargetWithBlend(cam, 0.5, 0, 0, false)
-  return cam
+-- A vista é a câmera do seu personagem, olhando o centro da mesa (spike-fase2 Q1).
+local function takeSeatView(gm, camRot)
+  local pc = gm:GetControllerForSeat(0)
+  pc:SetViewTargetWithBlend(pc.Pawn, 0, 0, 0, false)
+  pc:SetControlRotation(camRot)
 end
 
 -- Leva o jogador à mesa. onReady(tbl) roda na game thread quando a mesa está parada e limpa;
@@ -228,9 +220,9 @@ function host.enter(onReady, onFail)
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
         host.hideTruco()
-        local tbl, camLoc, camRot = build(gm)
+        local tbl, camRot = build(gm)
         takeCardsPose(tbl)
-        state.cam = takeCamera(gm, camLoc, camRot)
+        takeSeatView(gm, camRot)
         state.tbl, state.gm = tbl, gm
         log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
         local ok, err = pcall(onReady, tbl)
@@ -259,8 +251,7 @@ end
 -- Volta ao menu principal.
 function host.leave()
   state.entering = false
-  if valid(state.cam) then state.cam:K2_DestroyActor() end
-  state.cam, state.tbl, state.gm = nil, nil, nil
+  state.tbl, state.gm = nil, nil
   log("host: voltando ao menu")
   FindFirstOf("CapoteGameInstance"):OpenDefaultMainMenuWithTravelLoadingScreen()
 end

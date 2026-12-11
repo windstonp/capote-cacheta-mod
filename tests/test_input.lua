@@ -14,13 +14,43 @@ local function inMatch()
   return ue, input, wbl, c, function(v) paused = v end
 end
 
-t.test("cursor_mode_comes_back_after_pause_closes", function()
+local function tapKey(ue, pc, k)
+  pc.down[k] = true; fakeue.advance(ue, 0.1)
+  pc.down[k] = nil; fakeue.advance(ue, 0.1)
+end
+
+t.test("space_toggles_look_and_cursor_follows_it", function()
+  local ue, _, wbl = inMatch()
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  -- sem olhar a mão, o mouse gira a câmera (modo Game, sem cursor)
+  t.eq(wbl.modes, { "GameOnly" }); t.eq(pc.bShowMouseCursor, false)
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.Pawn.looks, { true }); t.eq(pc.bShowMouseCursor, true)
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.Pawn.looks, { true, false })
+  t.eq(wbl.modes, { "GameOnly", "GameAndUI", "GameOnly" }); t.eq(pc.bShowMouseCursor, false)
+end)
+
+t.test("space_after_pause_still_toggles_look", function()
   local ue, _, wbl, _, setPaused = inMatch()
-  t.eq(wbl.modes, { "GameAndUI" })
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  setPaused(true)
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.Pawn.looks, {})
+  setPaused(false); fakeue.advance(ue, 0.2)
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.Pawn.looks, { true })
+  t.eq(wbl.modes[#wbl.modes], "GameAndUI"); t.eq(pc.bShowMouseCursor, true)
+end)
+
+t.test("input_mode_comes_back_after_pause_closes", function()
+  local ue, _, wbl, _, setPaused = inMatch()
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  tapKey(ue, pc, "SpaceBar")
   setPaused(true); fakeue.advance(ue, 0.5)
   setPaused(false); fakeue.advance(ue, 0.5)
-  -- o menu de pausa pode deixar o modo Game ao fechar: a partida pede GameAndUI de novo, uma vez
-  t.eq(wbl.modes, { "GameAndUI", "GameAndUI" })
+  -- o menu de pausa pode deixar o modo Game ao fechar: a partida pede o modo de novo, uma vez
+  t.eq(wbl.modes, { "GameOnly", "GameAndUI", "GameAndUI" })
 end)
 
 t.test("pause_closing_outside_a_match_leaves_input_mode_alone", function()
@@ -29,7 +59,34 @@ t.test("pause_closing_outside_a_match_leaves_input_mode_alone", function()
   input.setCursor(false)
   setPaused(true); fakeue.advance(ue, 0.5)
   setPaused(false); fakeue.advance(ue, 0.5)
-  t.eq(wbl.modes, { "GameAndUI", "GameOnly" })
+  t.eq(wbl.modes, { "GameOnly", "GameOnly" })
+end)
+
+t.test("stopping_the_match_lowers_the_hand", function()
+  local ue, input = inMatch()
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  tapKey(ue, pc, "SpaceBar")
+  require("cacheta.ue.look").reset()
+  input.setCursor(false)
+  t.eq(pc.Pawn.looks, { true, false }); t.eq(pc.bShowMouseCursor, false)
+end)
+
+t.test("camera_holds_still_while_the_hand_is_up", function()
+  -- com o cursor na tela, apertar o botão para arrastar uma carta não pode girar a câmera
+  local ue, input, _, _, setPaused = inMatch()
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  t.eq(pc.ignoreLook, 0)
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.ignoreLook, 1)
+  setPaused(true); fakeue.advance(ue, 0.5)
+  setPaused(false); fakeue.advance(ue, 0.5)
+  t.eq(pc.ignoreLook, 1) -- reaplicar o modo depois da pausa não empilha
+  tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.ignoreLook, 0)
+  tapKey(ue, pc, "SpaceBar")
+  require("cacheta.ue.look").reset()
+  input.setCursor(false)
+  t.eq(pc.ignoreLook, 0) -- o fim da partida devolve o olhar
 end)
 
 -- Teclado e mouse falsos no PlayerController; um controle falso anota o que a entrada pede.
@@ -51,6 +108,8 @@ local function rigged()
   gm.pc.IsInputKeyDown = function(_, k) return down[k.KeyName.name] == true end
   gm.pc.GetMousePosition = function(_, m) m.LocationX, m.LocationY = mouse.X, 0; return true end
   input.install(c)
+  input.setCursor(true)
+  require("cacheta.ue.look").set(true) -- com a mão levantada o mouse é cursor
   input.targetAt = function(x) return x > 0 and { kind = "card", card = { id = x } } or nil end
   local function tap(...)
     for _, k in ipairs({ ... }) do down[k] = true end

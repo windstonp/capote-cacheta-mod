@@ -5,6 +5,7 @@
 #   powershell -File tools/input.ps1 -Action key -Key Space [-Mod Shift]
 #   powershell -File tools/input.ps1 -Action click -X 1280 -Y 720
 #   powershell -File tools/input.ps1 -Action drag -X 1200 -Y 1300 -X2 1400 -Y2 1300
+#   powershell -File tools/input.ps1 -Action down|move|up -X .. -Y ..   (passos de um arrasto)
 # X/Y são pixels do viewport (cliente da janela).
 param([string]$Action, [int]$X = 0, [int]$Y = 0, [int]$X2 = 0, [int]$Y2 = 0, [string]$Key = "", [string]$Mod = "")
 Add-Type @"
@@ -83,4 +84,8 @@ switch ($Action) {
     [Inp]::SetCursorPos($old.X, $old.Y) | Out-Null
     "arrasto de $X,$Y para $X2,$Y2 (cursor devolvido)"
   }
+  # passos de um arrasto, para depurar (o cursor NÃO volta: termine com -Action up)
+  "down" { Focus-Game; $s = To-Screen $X $Y; [Inp]::SetCursorPos($s[0], $s[1]) | Out-Null; Start-Sleep -Milliseconds 150; [Inp]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); "botão apertado em $X,$Y" }
+  "move" { $s = To-Screen $X $Y; [Inp]::SetCursorPos($s[0], $s[1]) | Out-Null; "cursor em $X,$Y" }
+  "up" { [Inp]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); "botão solto" }
 }

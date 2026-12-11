@@ -1,6 +1,8 @@
 --[[
-  Entrada: as teclas do jogo (gamerefs.keys: A/D, E, B, Shift) e o mouse, lidos do PlayerController
-  a cada quadro no relógio (game thread). O F10 é do jogo (a TV do bar).
+  Entrada: as teclas do jogo (gamerefs.keys: A/D, E, B, Shift, Espaço) e o mouse, lidos do
+  PlayerController a cada quadro no relógio (game thread). O F10 é do jogo (a TV do bar).
+  O Espaço levanta a mão (look). Com gamerefs.mouse = "whileLooking", o mouse gira a câmera como no
+  Truco e só vira cursor (para clicar e arrastar cartas) com a mão levantada.
   RegisterKeyBind roda o callback numa thread do UE4SS: Lua fora da game thread
   no mesmo estado é o que corrompeu o registro na Tarefa 10, então não é usado.
   A carta clicada é escolhida pela tela: os 4 cantos de cada carta clicável são projetados e o
@@ -13,6 +15,7 @@ local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
 local presses = require("cacheta.presses")
 local gamerefs = require("cacheta.ue.gamerefs")
+local look = require("cacheta.ue.look")
 
 local input = {}
 
@@ -23,7 +26,7 @@ local CORNERS = {
 
 local state = {
   c = nil, candidates = function() return {} end, blocked = function() return false end, installed = false,
-  cursor = false, wasBlocked = false,
+  cursor = false, wasBlocked = false, lookFrozen = false,
 }
 
 local function valid(o) return o ~= nil and o:IsValid() end
@@ -86,6 +89,36 @@ local function onMouseRelease(pc)
   end
 end
 
+-- O cursor aparece se a partida quer cursor (setCursor) e o modo do mouse deixa.
+local function cursorWanted()
+  return state.cursor and (gamerefs.mouse == "always" or look.isOn())
+end
+
+-- Com o cursor na tela a câmera fica parada: no modo GameAndUI o viewport captura o mouse enquanto
+-- o botão está apertado, e o arrasto de uma carta giraria a câmera (f2_t5_d1). Na Unreal ignorar o
+-- olhar é um contador, por isso só se pede na troca.
+local function freezeLook(pc, on)
+  if state.lookFrozen == on then return end
+  state.lookFrozen = on
+  pc:SetIgnoreLookInput(on)
+end
+
+local function applyCursor()
+  local on = cursorWanted() and true or false
+  local pc = playerController()
+  if not pc then state.lookFrozen = false; return end -- o contador morreu com o controller
+  freezeLook(pc, on)
+  pc.bShowMouseCursor = on
+  pc.bEnableClickEvents = on
+  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+  if not valid(wbl) then return end
+  if on then
+    wbl:SetInputMode_GameAndUIEx(pc, nil, 0, false, false) -- 0 = EMouseLockMode::DoNotLock
+  else
+    wbl:SetInputMode_GameOnly(pc, false)
+  end
+end
+
 local K = gamerefs.keys
 local function shiftDown(pc) return pc:IsInputKeyDown(state.shiftKey) end
 local function side(dir)
@@ -99,6 +132,7 @@ local KEYS = {
   { name = gamerefs.keyAliases.right, fire = side("right") },
   { name = K.confirm, fire = function() state.c:press("confirm") end },
   { name = K.bater, fire = function() state.c:press("bater") end },
+  { name = K.look, fire = function() look.toggle(); applyCursor() end },
 }
 local MOUSE = { KeyName = FName("LeftMouseButton") }
 
@@ -109,7 +143,7 @@ local function poll()
   if not pc then return end
   local blocked = state.blocked()
   -- o menu de pausa pode deixar o modo Game ao fechar (e aí o 1º clique captura o mouse)
-  if state.wasBlocked and not blocked and state.cursor then input.setCursor(true) end
+  if state.wasBlocked and not blocked and state.cursor then applyCursor() end
   state.wasBlocked = blocked
   state.shiftKey = state.shiftKey or { KeyName = FName(K.shift) }
   for _, k in ipairs(KEYS) do
@@ -120,8 +154,9 @@ local function poll()
       if not ok then log("erro: input " .. k.name .. ": " .. tostring(err)) end
     end
   end
-  local down = pc:IsInputKeyDown(MOUSE)
-  if state.presses:update("LeftMouseButton", down, pc:WasInputKeyJustPressed(MOUSE)) and not blocked then
+  -- sem cursor (mão abaixada) o mouse só gira a câmera
+  local down = cursorWanted() and pc:IsInputKeyDown(MOUSE)
+  if state.presses:update("LeftMouseButton", down, down and pc:WasInputKeyJustPressed(MOUSE)) and not blocked then
     state.mouseHeld = true
     local ok, err = pcall(onMousePress, pc)
     if not ok then log("erro: input clique: " .. tostring(err)) end
@@ -149,21 +184,11 @@ function input.install(c)
   end)
 end
 
--- Cursor livre na partida. No modo Game o primeiro clique faz o viewport capturar o mouse e o
--- GetMousePosition para de acompanhar o cursor (Tarefa 11): por isso GameAndUI sem trava.
+-- A partida quer cursor (on) ou não. Com o cursor, GameAndUI sem trava: no modo Game o primeiro
+-- clique faz o viewport capturar o mouse e o GetMousePosition para de acompanhar o cursor (fase 1).
 function input.setCursor(on)
   state.cursor = on
-  local pc = playerController()
-  if not pc then return end
-  pc.bShowMouseCursor = on
-  pc.bEnableClickEvents = on
-  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
-  if not valid(wbl) then return end
-  if on then
-    wbl:SetInputMode_GameAndUIEx(pc, nil, 0, false, false) -- 0 = EMouseLockMode::DoNotLock
-  else
-    wbl:SetInputMode_GameOnly(pc, false)
-  end
+  applyCursor()
 end
 
 -- Para testes no console: dispara o que o clique dispararia num ponto do viewport.

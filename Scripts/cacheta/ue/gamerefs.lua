@@ -6,9 +6,10 @@
 local g = {}
 
 -- Q1: a vista do assento é a câmera do próprio personagem (FollowCamera, presa à cabeça), girada pela
--- ControlRotation (o mouse olha em volta). Pitch inicial: olhando a mesa (o tutorial do Truco usa ~ -47).
+-- ControlRotation (o mouse olha em volta). Pitch inicial -22: rostos de todos, pilhas e a ponta da sua mão,
+-- como a vista do Truco (f2_q9_lsc, quadro 01; com -40 o rosto de quem está em frente sai do quadro: f2_t5_seat).
 g.camera = "pawn"
-g.cameraPitch = -40
+g.cameraPitch = -22
 
 -- Q2: o Espaço nativo não chega à Cacheta (o tutorial congelado não liga a mão). O evento do personagem
 -- BP_OnTrucoLookingAtHandChanged(on) levanta/abaixa a mão (lookingAtCards) e mostra as setas A/D.

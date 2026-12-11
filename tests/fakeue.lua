@@ -24,6 +24,8 @@ function M.new()
   _G.FindAllOf = function(name) return ue.all[name] end
   _G.StaticFindObject = function(path) return ue.static[path] end
   _G.FName = function(n) return { ToString = function() return n end, name = n } end
+  ue.hooks = {}
+  _G.RegisterHook = function(path, fn) ue.hooks[path] = fn; return 1, 2 end
 
   package.loaded["cacheta.ue.log"] = function(msg) ue.logs[#ue.logs + 1] = tostring(msg) end
   package.loaded["cacheta.ue.clock"] = {
@@ -64,14 +66,22 @@ function M.advance(ue, seconds, dt)
   end
 end
 
--- PlayerController falso: teclas soltas; guarda o modo de entrada pedido.
+-- PlayerController falso: pc.down[nome] = true aperta uma tecla; guarda a vista, a rotação e a
+-- câmera de assento pedidas.
 local function playerController()
-  return obj({
-    IsInputKeyDown = function() return false end,
-    WasInputKeyJustPressed = function() return false end,
-    SetViewTargetWithBlend = function() end,
-    GetMousePosition = function() return false end,
-  })
+  local pc = obj({ down = {}, viewTargets = {}, rot = { Pitch = 0, Yaw = 0, Roll = 0 } })
+  pc.IsInputKeyDown = function(self, k) return self.down[k.KeyName.name] == true end
+  pc.WasInputKeyJustPressed = function() return false end
+  pc.SetViewTargetWithBlend = function(self, target) self.viewTargets[#self.viewTargets + 1] = target end
+  pc.GetMousePosition = function() return false end
+  pc.GetControlRotation = function(self) return self.rot end
+  pc.SetControlRotation = function(self, r) self.rot = r end
+  pc.ClientSetViewTargetToSeatCamera = function(self, i) self.seatCamera = i end
+  -- como na Unreal, ignorar o olhar é um contador: cada true soma, cada false tira (mínimo 0)
+  pc.ignoreLook = 0
+  pc.SetIgnoreLookInput = function(self, on) self.ignoreLook = math.max(0, self.ignoreLook + (on and 1 or -1)) end
+  pc.IsLookInputIgnored = function(self) return self.ignoreLook > 0 end
+  return pc
 end
 
 -- Componente de cena falso (âncora do deck) com posição e yaw.
@@ -85,17 +95,14 @@ end
 -- A mesa do bar com 4 assentos e o tutorial congelado. Devolve o game mode falso.
 function M.trucoTable(ue, map)
   map = map or "World /Game/Maps/L_Bar.L_Bar"
-  local world = obj({
-    GetFullName = function() return map end,
-    SpawnActor = function()
-      return obj({ K2_SetActorLocationAndRotation = function() end, K2_DestroyActor = function() end })
-    end,
-  })
+  local world = obj({ GetFullName = function() return map end })
   local spots = { vec(-100, 0, 0), vec(0, -100, 0), vec(100, 0, 0), vec(0, 100, 0) }
   local controllers = {}
   for i, p in ipairs(spots) do
     local mesh = obj({ GetSocketLocation = function() return vec(p.X, p.Y, p.Z + 150) end })
     local pawn = obj({
+      looks = {},
+      BP_OnTrucoLookingAtHandChanged = function(self, on) self.looks[#self.looks + 1] = on end,
       Mesh = mesh,
       PlayerState = obj({ GetPlayerName = function() return { ToString = function() return "Bot" .. i end } end }),
       K2_GetActorLocation = function() return vec(p.X, p.Y, p.Z) end,

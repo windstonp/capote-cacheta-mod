@@ -69,3 +69,18 @@ t.test("seats_take_the_cards_pose_at_the_table_and_give_it_back", function()
   host.restorePose()
   for i = 0, 3 do t.eq(pawns[i][g.cardsPose.field], 0, "devolvido " .. i) end
 end)
+
+t.test("camera_is_the_characters_own_looking_at_the_table", function()
+  local ue = fakeue.new()
+  local gm = fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  local g = require("cacheta.ue.gamerefs")
+  host.enter(function() end)
+  fakeue.advance(ue, 3)
+  local pc = gm.pc
+  t.ok(pc.viewTargets[#pc.viewTargets] == pc.Pawn, "vista no personagem")
+  t.eq(pc.rot.Pitch, g.cameraPitch)
+  -- o personagem do assento 0 está em (-100, 0) e a mesa em (0, 0): olha para +X
+  t.ok(math.abs(pc.rot.Yaw) < 1e-6, "olha para o centro: " .. tostring(pc.rot.Yaw))
+  t.eq(pc.seatCamera, nil)
+end)
