@@ -1,0 +1,60 @@
+# Spike da mesa (Tarefa 2), 2026-12-10
+
+## Resultado: candidato A aprovado (mesa do tutorial do Truco)
+
+- **Entrar na mesa:** `FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(0)` (0 = Paulista).
+  - O mapa vira `/Game/0_Game/Maps/Bar/L_Bar.L_Bar`, com o GameMode `BP_TrucoGameMode_Tutorial_C`.
+  - `GetSeatCount()` dá 4 e `IsTutorialMode()` dá true.
+- **O tutorial congela sozinho:** ele abre um aviso ("Truco é sempre jogado em número par…") e espera "Próximo (E)".
+  - O subsistema `TrucoTutorialSubsystem` tem `IsGameplayFrozen()`, `AcknowledgePopup()` e `SkipTutorial()`.
+  - Em 20 s sem ação, nenhuma das 40 `CapoteTrucoCard` se moveu.
+  - **Risco:** apertar E durante a Cacheta avança o tutorial escondido. Verificar na Tarefa 11.
+- **Esconder o Truco:**
+  - as 40 `CapoteTrucoCard`: `SetActorHiddenInGame(true)`;
+  - `CapoteRiveTrucoHud` e `CapoteRiveTrucoHudShell`: `SetVisibility(1)` (Collapsed);
+  - o ator `BP_TutorialWidget_C` (balão `W_TutorialPopup_C`): `SetActorHiddenInGame(true)`;
+  - os `CapoteRiveSeatTagComponent` (etiquetas "PARCEIRO / BETE / BOT"): `SetVisibility(false, true)`.
+  - A etiqueta é um Rive (`CapoteRiveSeatTagWidget.Input` é um URiveViewModel) e pode servir de HUD de vidas na Tarefa 9.
+  - Os widgets que ficam no viewport são `CapoteRiveEmoteWheel`, `CapoteRivePause` e `CapoteRiveReportScreen`. O menu de pausa continua lá.
+- **Assentos** (`gm:GetControllerForSeat(i).Pawn`, `BP_TrucoCharacter_C`, mesh `CharacterMesh0`, nome em `Pawn.PlayerState:GetPlayerName()`):
+
+  | assento do jogo | Cacheta | nome | posição | lado na tela |
+  |---|---|---|---|---|
+  | 0 | 1 (humano) | Alvesz (o jogador) | (428, 214, 137) Y101 | — |
+  | 1 | 2 | Antenor | (493, 306, 137) Y−170 | esquerda |
+  | 2 | 3 | Bete | (401, 371, 137) Y−79 | em frente |
+  | 3 | 4 | Menor | (336, 279, 137) Y10 | direita |
+
+  A ordem 0→1→2→3 é: você, esquerda, frente, direita.
+- **Âncoras do `BP_TrucoDeck_C`:**
+  - `TableCenter` fica em (394.8, 294.0, 118.5), que é a superfície da mesa.
+  - `StackAnchor`, `DiscardAnchor` e `ViraAnchor` ficam a menos de 6 cm do centro; não servem para separar monte e lixo.
+  - `Seat0..3Anchor` e os `CameraSlot` não batem com os personagens desta mesa; foram ignorados.
+- **Socket do leque do Truco:** `HandFanConfig.SocketName` = `card_socket_l`.
+
+## Câmera
+
+- A câmera do personagem se mexe sozinha (olha em volta), o que é ruim para uma mão na frente da câmera.
+- **Solução testada:** spawnar `/Script/Engine.CameraActor` e chamar `pc:SetViewTargetWithBlend(cam, 0.5, 0, 0, false)`.
+- **Cuidado:** `SpawnActor` embaralhou a rotação passada (veio com Roll 33°). É preciso chamar `K2_SetActorLocationAndRotation` logo depois de criar.
+- **Posição que ficou boa:** socket `head` + 12 cm na direção do centro + 14 cm de altura, olhando para `TableCenter` (Pitch ≈ −31°).
+
+## Cartas
+
+- A classe nativa `/Script/Capote.CapoteBetejackCardActor` nasce sem mesh.
+  - Use o Blueprint `/Game/0_Game/Betejack/Actors/BP_CardBeteJack.BP_CardBeteJack_C`: Plane com escala (0.183, 0.267, 0.183), ou seja 18 × 27 cm, e material `MI_Card_Atlas_BeteJack`.
+- `ApplyCardData` não muda a face desta carta.
+  - **A face é o Custom Primitive Data 0** (`CardMesh:SetCustomPrimitiveDataFloat(0, índice)`), num atlas de 4 colunas × 13 linhas.
+  - **Índice:** `(rank − 1) * 4 + coluna`, com coluna ♦ = 0, ♠ = 1, ♥ = 2 e ♣ = 3.
+  - Conferido: 0 = A♦, 2 = A♥, 3 = A♣, 5 = 2♠, 51 = K♣.
+- **Lados do Plane:** o +Z é o verso (o "C" azul do Capote) e o −Z é a face. O comprimento da carta fica no eixo Y local.
+  - **Em pé de frente para uma câmera com Yaw ψ:** `{Pitch = 0, Yaw = ψ + 90, Roll = 90}`.
+  - **Deitada na mesa:** Roll 0 mostra o verso para cima; Roll 180 mostra a face.
+- **Colisão:** o `CardMesh` do Blueprint é QueryOnly, mas o canal Visibility está em Overlap. A Tarefa 9 precisa de `SetCollisionResponseToChannel(0, 2)`.
+- `LoadAsset` devolve mais de um valor: guarde em uma variável antes de passar adiante.
+
+## Volta ao menu
+
+- `FindFirstOf("CapoteGameInstance"):OpenDefaultMainMenuWithTravelLoadingScreen()` devolve true e leva a `MenuSet_Street`.
+- O CachetaMenu continua funcionando: o bloco aparece com `dominoHidden` = 0.
+- `TrucoTutorial_IsCompleted(0)` continuou false depois do teste.
