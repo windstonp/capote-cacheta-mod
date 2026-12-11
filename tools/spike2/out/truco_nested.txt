@@ -1,0 +1,39 @@
+layout: (não é VM)
+strong: Reveal Title Vira m1 m2 m3 m4 tag1 tag2 tag3 tag4 tagsHidden viraHidden viraLabel
+    strings: Title=CARTAS MAIS FORTES | viraLabel=VIRA
+keyRun: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=C | Label=CORRER | holdCue=SEGURE
+keyHand: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=ESPAÇO | Label=LEVANTAR MÃO | holdCue=SEGURE
+keyOrder: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=SHIFT | Label=ORDEM DAS CARTAS | holdCue=SEGURE
+keyEmotes: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=T | Label=EMOTES/SINAIS | holdCue=SEGURE
+keyZoom: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=RMB | Label=ZOOM | holdCue=SEGURE
+keyPhrases: Active Disabled Hidden Hovered Key Label Press clicks hold holdCue holdCueHidden holdRest pad
+    strings: Key=1-4 | Label=FRASES | holdCue=SEGURE
+seatLeft: Avatar Bet Card Emote Held Hidden Hovered Lives Name Points Say Status Target TeamColor Tinta Turn X Y backLabel betLabel cardShown clicks crown elimLabel eliminated emoteShow handRaised heldLabel lifeLost partner partnerLabel pe peLabel pointsLabel pointsUp saying shout shoutColor shoutSide shouting speaking tagScale turnProgress turnUrgent voiceLevel
+    strings: Bet=0 | Name=zeca | Points=0 | Say=Boa! | Status=Jogou | backLabel=VOLTOU | betLabel=PALPITE | elimLabel=CAPOTOU | heldLabel=BOT | partnerLabel=PARCEIRO | peLabel=PÉ | pointsLabel=PONTOS | shout=TRUCO!
+seatTop: Avatar Bet Card Emote Held Hidden Hovered Lives Name Points Say Status Target TeamColor Tinta Turn X Y backLabel betLabel cardShown clicks crown elimLabel eliminated emoteShow handRaised heldLabel lifeLost partner partnerLabel pe peLabel pointsLabel pointsUp saying shout shoutColor shoutSide shouting speaking tagScale turnProgress turnUrgent voiceLevel
+    strings: Bet=0 | Name=carol | Points=0 | Say=Boa! | Status=Parceira | backLabel=VOLTOU | betLabel=PALPITE | elimLabel=CAPOTOU | heldLabel=BOT | partnerLabel=PARCEIRA | peLabel=PÉ | pointsLabel=PONTOS | shout=TRUCO!
+seatRight: Avatar Bet Card Emote Held Hidden Hovered Lives Name Points Say Status Target TeamColor Tinta Turn X Y backLabel betLabel cardShown clicks crown elimLabel eliminated emoteShow handRaised heldLabel lifeLost partner partnerLabel pe peLabel pointsLabel pointsUp saying shout shoutColor shoutSide shouting speaking tagScale turnProgress turnUrgent voiceLevel
+    strings: Bet=0 | Name=dudu | Points=0 | Say=Boa! | Status=Aguardando | backLabel=VOLTOU | betLabel=PALPITE | elimLabel=CAPOTOU | heldLabel=BOT | partnerLabel=PARCEIRO | peLabel=PÉ | pointsLabel=PONTOS | shout=TRUCO!
+banner: Color Fit Held Show Weight dots flourish line lineHidden word
+    strings: word=CAPOTOU!
+yourTurn: (não é VM)
+toast: Color Fit Held Show Weight dots flourish line lineHidden word
+    strings: line=venceu a mão · +3 pontos | word=OS ZAPEIROS
+teamA: Color Gain Name Score Tag mine mirror scored
+    strings: Gain=+1 | Name=OS ZAPEIROS | Tag=SEU TIME
+teamB: Color Gain Name Score Tag mine mirror scored
+    strings: Gain=+1 | Name=MÃO DE ONZE | Tag=SEU TIME
+order: Open Title m1 m2 m3 m4 manilhaLabel manilhaRank selectedRank strong weak
+    strings: Title=ORDEM DAS CARTAS | manilhaLabel=MANILHAS | strong=Mais forte | weak=Mais fraca
+timer: Progress Seconds urgent
+    strings: 
+intro: (não é VM)
+observer: (não é VM)
+voice: Key Level Tag clicks micAlert micOff pad restricted talking
+    strings: Key=V
+countdown: (não é VM)

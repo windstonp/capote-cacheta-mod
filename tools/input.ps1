@@ -1,5 +1,6 @@
 # Teclas, cliques e arrastos REAIS na janela do jogo; o cursor volta ao lugar no fim.
 # Antes de usar: confira se o usuário não está usando o PC (plano da fase 2, Global Constraints).
+#   powershell -File tools/input.ps1 -Action idle   (segundos desde a última tecla/mouse de qualquer um)
 #   powershell -File tools/input.ps1 -Action info
 #   powershell -File tools/input.ps1 -Action key -Key Space [-Mod Shift]
 #   powershell -File tools/input.ps1 -Action click -X 1280 -Y 720
@@ -19,6 +20,9 @@ public static class Inp {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUT li);
+  [DllImport("kernel32.dll")] public static extern uint GetTickCount();
+  public struct LASTINPUT { public uint cbSize; public uint dwTime; }
   public struct POINT { public int X; public int Y; }
   public struct RECT { public int L; public int T; public int R; public int B; }
 }
@@ -39,6 +43,10 @@ function To-Screen([int]$cx, [int]$cy) {
   return @(($o.X + $cx), ($o.Y + $cy))
 }
 switch ($Action) {
+  "idle" {
+    $li = New-Object Inp+LASTINPUT; $li.cbSize = 8; [Inp]::GetLastInputInfo([ref]$li) | Out-Null
+    "ocioso $([int](([Inp]::GetTickCount() - $li.dwTime) / 1000)) s; jogo em primeiro plano=$([Inp]::GetForegroundWindow() -eq $h)"
+  }
   "info" {
     $o = New-Object Inp+POINT; [Inp]::ClientToScreen($h, [ref]$o) | Out-Null
     $r = New-Object Inp+RECT; [Inp]::GetClientRect($h, [ref]$r) | Out-Null

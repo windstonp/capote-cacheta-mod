@@ -1,0 +1,12 @@
+3 CapoteRiveSeatTagWidget_2147480388
+  device
+  
+4 CapoteRiveSeatTagWidget_2147480384
+  device
+  
+5 CapoteRiveSeatTagWidget_2147480380
+  device
+  
+6 CapoteRiveSeatTagWidget_2147480376
+  device
+  
