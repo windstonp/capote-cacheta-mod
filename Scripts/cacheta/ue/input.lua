@@ -19,7 +19,10 @@ local CORNERS = {
   { X = -50, Y = -50, Z = 0 }, { X = 50, Y = -50, Z = 0 }, { X = 50, Y = 50, Z = 0 }, { X = -50, Y = 50, Z = 0 },
 }
 
-local state = { c = nil, candidates = function() return {} end, blocked = function() return false end, installed = false }
+local state = {
+  c = nil, candidates = function() return {} end, blocked = function() return false end, installed = false,
+  cursor = false, wasBlocked = false,
+}
 
 local function valid(o) return o ~= nil and o:IsValid() end
 local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
@@ -84,6 +87,9 @@ local function poll()
   local pc = playerController()
   if not pc then return end
   local blocked = state.blocked()
+  -- o menu de pausa pode deixar o modo Game ao fechar (e aí o 1º clique captura o mouse)
+  if state.wasBlocked and not blocked and state.cursor then input.setCursor(true) end
+  state.wasBlocked = blocked
   for _, k in ipairs(KEYS) do
     k.key = k.key or { KeyName = FName(k.name) }
     -- o detector anda mesmo bloqueado, para um toque da pausa não disparar ao voltar
@@ -111,6 +117,7 @@ end
 -- Cursor livre na partida. No modo Game o primeiro clique faz o viewport capturar o mouse e o
 -- GetMousePosition para de acompanhar o cursor (Tarefa 11): por isso GameAndUI sem trava.
 function input.setCursor(on)
+  state.cursor = on
   local pc = playerController()
   if not pc then return end
   pc.bShowMouseCursor = on

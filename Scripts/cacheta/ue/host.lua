@@ -36,12 +36,14 @@ local BOT_HAND_FORWARD, BOT_HAND_UP = 6, 17
 -- Rotação do frame do leque num frame (X para a mesa, Z para cima): +Z do leque para a mesa, +Y para cima.
 local BOT_HAND_ROT = { Pitch = 0, Yaw = 90, Roll = -90 }
 
-local state = { tbl = nil, cam = nil, entering = false }
+-- gm: o game mode da mesa que a Cacheta assumiu; se a mesa recarregar (mesmo mapa), ele some.
+local state = { tbl = nil, cam = nil, gm = nil, entering = false }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 
-local function worldName()
-  local w = FindFirstOf("World")
+-- O mapa do game mode (FindFirstOf("World") pode achar outro mundo, como o de transição).
+local function worldName(gm)
+  local w = gm:GetWorld()
   return valid(w) and w:GetFullName() or ""
 end
 
@@ -64,7 +66,7 @@ function host.isPaused()
 end
 
 function host.isAtTable()
-  return state.tbl ~= nil and worldName():find(TABLE_WORLD, 1, true) ~= nil
+  return state.tbl ~= nil and valid(state.gm)
 end
 
 -- Esconde tudo que é do Truco. Pode ser chamado de novo a qualquer momento (o vigia do jogo chama).
@@ -177,7 +179,7 @@ end
 function host.enter(onReady, onFail)
   if state.entering then return false end
   state.entering = true
-  state.tbl = nil
+  state.tbl, state.gm = nil, nil
   FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(TUTORIAL_VARIANT)
   log("host: indo para a mesa")
   local ticks, readyTicks, nextPoll = 0, 0, 0
@@ -197,14 +199,14 @@ function host.enter(onReady, onFail)
     nextPoll = now + POLL_MS / 1000
     ticks = ticks + 1
     local gm = FindFirstOf("CapoteTrucoGameMode")
-    if worldName():find(TABLE_WORLD, 1, true) and valid(gm) and allSeated(gm) and tutorialFrozen() then
+    if valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true) and allSeated(gm) and tutorialFrozen() then
       readyTicks = readyTicks + 1
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
         host.hideTruco()
         local tbl, camLoc, camRot = build(gm)
         state.cam = takeCamera(gm, camLoc, camRot)
-        state.tbl = tbl
+        state.tbl, state.gm = tbl, gm
         log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
         local ok, err = pcall(onReady, tbl)
         if not ok then log("erro: host onReady: " .. tostring(err)) end
@@ -225,7 +227,7 @@ end
 function host.rebuild()
   local gm = FindFirstOf("CapoteTrucoGameMode")
   if not valid(gm) then return nil end
-  state.tbl = build(gm)
+  state.tbl, state.gm = build(gm), gm
   return state.tbl
 end
 
@@ -233,7 +235,7 @@ end
 function host.leave()
   state.entering = false
   if valid(state.cam) then state.cam:K2_DestroyActor() end
-  state.cam, state.tbl = nil, nil
+  state.cam, state.tbl, state.gm = nil, nil, nil
   log("host: voltando ao menu")
   FindFirstOf("CapoteGameInstance"):OpenDefaultMainMenuWithTravelLoadingScreen()
 end
