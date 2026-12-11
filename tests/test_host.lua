@@ -224,3 +224,19 @@ t.test("seat_tags_stay_for_the_hud", function()
   fakeue.advance(ue, 3)
   for i, tag in ipairs(gm.tags) do t.eq(tag.visible, true, "plaquinha " .. i) end
 end)
+
+t.test("start_failure_leaves_cacheta_startable", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local gi = ue.first["CapoteGameInstance"]
+  gi.StartTrucoTutorialMatch = function() error("sem sessão") end
+  local host = require("cacheta.ue.host")
+  local fails, ready = 0, false
+  host.enter(function() end, function() fails = fails + 1 end)
+  t.eq(fails, 1)
+  gi.StartTrucoTutorialMatch = function() end
+  host.enter(function() ready = true end, function() fails = fails + 1 end)
+  fakeue.advance(ue, 3)
+  t.eq(ready, true)
+  t.eq(fails, 1)
+end)

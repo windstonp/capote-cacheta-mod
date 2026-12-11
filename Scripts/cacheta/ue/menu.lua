@@ -18,6 +18,8 @@
 local clock = require("cacheta.ue.clock")
 local presses = require("cacheta.presses")
 local baseLog = require("cacheta.ue.log")
+local gamerefs = require("cacheta.ue.gamerefs")
+local logpath = require("cacheta.logpath")
 
 local menu = {}
 
@@ -39,7 +41,9 @@ local TEXT = {
     menuSummary  = "4 jogadores · com bots",
     menuStatus   = "Cacheta · 9 cartas · com bots",
 }
--- Arte provisória do bloco (a arte do Capote); depois troca por uma arte própria.
+-- Arte do bloco (gamerefs.menuImage = "import", spike-fase2 Q10): a mesa da Cacheta em 480x324, o
+-- tamanho das imagens dos blocos do jogo, importada do PNG do mod. Reserva: a arte do Capote.
+local TILE_PNG = (logpath.modDir(debug.getinfo(1, "S").source) or ".") .. "/assets/cacheta_tile.png"
 local TILE_IMAGE = "/Game/0_Game/UI/Rive/Tiles/Clips/T_ModeRest_Capote.T_ModeRest_Capote"
 local BETEJACK_MODE = 3     -- valor de ModePicker.Mode para o 21 da Bete
 local BETEJACK_TITLE = "21 da Bete"
@@ -51,6 +55,7 @@ local state = {
     simBj = 0,            -- cliques simulados no 21 que ainda vão aparecer no contador
     image = nil,
     menuImageSet = false,
+    pc = nil,             -- PlayerController do menu (lido uma vez por mapa)
     -- durante o seletor aberto
     pickerWasOpen = false,
     draft = nil,          -- nil (nada mudou), "cacheta", "tBetejack" ou outro bloco/modo
@@ -94,8 +99,22 @@ local function validationField(fe, key)
     return js:match('"' .. key .. '": "([^"]*)"') or js:match('"' .. key .. '": ([%w%.%-]+)')
 end
 
+local function importTile()
+    local krl = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    return krl:ImportFileAsTexture2D(FindFirstOf("CapoteRiveFrontend"), TILE_PNG)
+end
+
 local function tileImage()
-    if not valid(state.image) then state.image = LoadAsset(TILE_IMAGE) end
+    if valid(state.image) then return state.image end
+    if gamerefs.menuImage == "import" then
+        local ok, tex = pcall(importTile)
+        if ok and valid(tex) then
+            state.image = tex
+            return tex
+        end
+        log("erro: imagem do bloco (" .. TILE_PNG .. "): " .. tostring(tex))
+    end
+    state.image = LoadAsset(TILE_IMAGE)
     return state.image
 end
 
@@ -301,10 +320,13 @@ local function tick()
     end
 end
 
--- Enter confirma o seletor pelo teclado; só observa a tecla. Lido a cada quadro.
+-- Enter confirma o seletor pelo teclado; só observa a tecla. Lido a cada quadro, só com o seletor
+-- aberto.
 local enterKey = nil
 local function pollEnter()
-    local pc = FindFirstOf("PlayerController")
+    if not state.pickerWasOpen then return end
+    if not valid(state.pc) then state.pc = FindFirstOf("PlayerController") end
+    local pc = state.pc
     if not valid(pc) then return end
     enterKey = enterKey or { KeyName = FName("Enter") }
     if state.presses:update("Enter", pc:IsInputKeyDown(enterKey), pc:WasInputKeyJustPressed(enterKey)) then

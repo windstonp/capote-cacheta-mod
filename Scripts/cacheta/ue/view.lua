@@ -18,6 +18,7 @@ local RELAYOUT = 0.25
 local ROUND_END, MATCH_OVER = 3.0, 5.0
 local DRAWN_ROUND = 2.0
 local STACK = 0.04            -- cm entre cartas empilhadas
+local PLACE_PER_STEP = 24     -- cartas posicionadas por quadro no início da rodada (sem engasgo)
 local PILE_LIFT = 1           -- cm acima da pilha (a carta do topo da pilha em foco)
 local FOCUS_MOVE = 0.12
 -- Jogos abertos na mesa no fim da rodada (tbl.meldArea): cartas sobrepostas mostrando o canto.
@@ -189,22 +190,7 @@ function View:roundStarted(round, match)
   self.focused, self.focusedPile = nil, nil
   self.humanOrder = {}
   self.dealing = true
-  -- todas as cartas começam no monte, de costas; a vira fica de frente na âncora dela
-  local all, k = {}, 0
-  for _, seat in ipairs(round.seats) do
-    for _, c in ipairs(round.hands[seat]) do all[#all + 1] = c end
-  end
-  for _, c in ipairs(round.monte) do all[#all + 1] = c end
-  for _, c in ipairs(all) do
-    k = k + 1
-    cardview.place(c, self.tbl.monte, stacked(k), false, 0)
-  end
-  cardview.place(round.vira, self.tbl.vira, stacked(0), true, 0)
-  -- o monte volta às posições de sempre (as cartas das mãos ficam por baixo até serem dadas)
-  self:layoutMonte(0)
-  sounds.play("shuffle")
-
-  -- distribui uma a uma, em rodízio a partir de quem vem depois do carteador
+  -- a distribuição é uma a uma, em rodízio a partir de quem vem depois do carteador
   local order, n = {}, #round.hands[round.seats[1]]
   local start = 1
   for i, s in ipairs(round.seats) do if s == round.turn then start = i end end
@@ -214,6 +200,25 @@ function View:roundStarted(round, match)
       order[#order + 1] = { seat = seat, j = j }
     end
   end
+
+  -- todas as cartas vão para o monte, de costas: primeiro as que serão dadas, na ordem em que saem
+  -- (por baixo do monte até serem dadas), depois as do monte, já no lugar delas; até PLACE_PER_STEP
+  -- por quadro. A primeira é dada no quadro seguinte e as de cada lote novo bem depois do lote chegar.
+  -- A vira fica de frente na âncora dela.
+  local queue = {}
+  for k, o in ipairs(order) do queue[#queue + 1] = { card = round.hands[o.seat][o.j], xf = stacked(k) } end
+  local monte = round.monte
+  for k, c in ipairs(monte) do queue[#queue + 1] = { card = c, xf = self:pileSlot("monte", k, #monte) } end
+  cardview.place(round.vira, self.tbl.vira, stacked(0), true, 0)
+  local function placeFrom(first)
+    for i = first, math.min(first + PLACE_PER_STEP - 1, #queue) do
+      cardview.place(queue[i].card, self.tbl.monte, queue[i].xf, false, 0)
+    end
+    if first + PLACE_PER_STEP <= #queue then self:later(0, function() placeFrom(first + PLACE_PER_STEP) end) end
+  end
+  placeFrom(1)
+  sounds.play("shuffle")
+
   local slots = handfan.slots(n, HAND)
   for step, o in ipairs(order) do
     self:later((step - 1) * DEAL_STEP, function()

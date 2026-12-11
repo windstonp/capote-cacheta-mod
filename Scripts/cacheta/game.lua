@@ -12,11 +12,11 @@ local View = require("cacheta.ue.view")
 local safeview = require("cacheta.safeview")
 local pausable = require("cacheta.pausable")
 local cardview = require("cacheta.ue.cardview")
+local names = require("cacheta.players")
 local hud = require("cacheta.ue.hud")
 local input = require("cacheta.ue.input")
 local look = require("cacheta.ue.look")
 local pausemenu = require("cacheta.ue.pausemenu")
-local consolekeys = require("cacheta.ue.consolekeys")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
 
@@ -74,7 +74,7 @@ function game.start(opts)
       if i == humanSeat then
         players[i] = { name = HUMAN_NAME, bot = false }
       else
-        players[i] = { name = tbl.seats[i].name or config.BOT_NAMES[i - 1] or ("Bot " .. i), bot = true }
+        players[i] = { name = names.botName(tbl.seats[i].name, i), bot = true }
       end
     end
     local cfg = setmetatable({ LIVES = opts.lives or config.LIVES }, { __index = config })
@@ -101,7 +101,6 @@ function game.start(opts)
     input.setCandidates(function() return view:candidates() end)
     c:setActive(true)
     input.setCursor(true)
-    if consolekeys.release("F10") then log("partida: F10 fora do console da Unreal até o fim da partida") end
     log("partida: começou (" .. (humanSeat and "você + 3 bots" or "só bots") .. ")")
     state.director:start()
   end, function(reason)
@@ -130,7 +129,6 @@ function game.stop()
   step("alvos", function() input.setCandidates(function() return {} end) end)
   step("mão", function() look.reset() end)
   step("cursor", function() input.setCursor(false) end)
-  step("console", function() consolekeys.restore() end)
   step("cartas", function() cardview.destroyAll() end)
   step("pose", function() host.restorePose() end)
   step("textos", function() hud.clear() end)

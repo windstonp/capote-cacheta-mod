@@ -6,6 +6,8 @@ local log = require("cacheta.ue.log")
 local host = require("cacheta.ue.host")
 local game = require("cacheta.game")
 local menu = require("cacheta.ue.menu")
+local clock = require("cacheta.ue.clock")
+local consolekeys = require("cacheta.ue.consolekeys")
 
 game.install()
 menu.install({ onPlay = function() game.start() end })
@@ -13,5 +15,22 @@ menu.install({ onPlay = function() game.start() end })
 -- Saída: qualquer troca de mapa com a partida na mesa (SAIR DA PARTIDA na pausa, o fim da partida ou
 -- o próprio jogo) para tudo antes de o mapa sair (gamerefs.leave = "loadmap", spike-fase2 Q12).
 host.onLeave(game.stop)
+
+-- TV do bar (spec): enquanto o mod está carregado, o F10 fica fora das teclas do console da Unreal e
+-- volta a abrir a TV em todos os modos; o console continua no ~. O ConsoleEnabler do UE4SS põe o F10
+-- quando cria o console, depois de os mods carregarem: a lista é conferida a cada segundo.
+local nextKeys, keysLogged = 0, false
+clock.every(function(now)
+  if now < nextKeys then return false end
+  nextKeys = now + 1
+  local ok, released = pcall(consolekeys.release, "F10")
+  if not ok then
+    if not keysLogged then keysLogged = true; log("erro: F10: " .. tostring(released)) end
+  elseif released and not keysLogged then
+    keysLogged = true
+    log("F10 fora do console da Unreal (TV do bar)")
+  end
+  return false
+end)
 
 log("Cacheta carregado")

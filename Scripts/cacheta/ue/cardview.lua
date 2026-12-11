@@ -26,7 +26,11 @@ local tweens = {} -- card.id -> animação em curso no relógio (uma nova cancel
 local state = { cls = nil }
 
 local function valid(o) return o ~= nil and o:IsValid() end
-local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
+local kmLib = nil
+local function km()
+  if not (kmLib and kmLib:IsValid()) then kmLib = StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
+  return kmLib
+end
 
 -- A raiz do ator é o próprio mesh, com escala própria (0.183, 0.267, 0.183): escalas são relativas a
 -- ela, vezes gamerefs.card.scale (a carta do 21 tem 18 × 27 cm; a do Truco, 5,5 × 8).

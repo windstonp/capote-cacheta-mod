@@ -1,7 +1,7 @@
 --[[
   O ConsoleEnabler do UE4SS põe o F10 entre as teclas do console da Unreal, e o console come a
-  tecla antes do PlayerController. Durante a partida a Cacheta tira o F10 dessa lista (o console
-  continua abrindo pelas outras teclas) e devolve ao parar.
+  tecla antes do PlayerController (e da TV do bar). Enquanto o mod está carregado, a Cacheta tira o
+  F10 dessa lista (main.lua); o console continua abrindo pelas outras teclas.
 ]]
 local keylist = require("cacheta.keylist")
 
@@ -40,6 +40,7 @@ end
 
 -- Devolve as teclas tiradas por release.
 function consolekeys.restore()
+  if next(state.released) == nil then return end
   local s = settings()
   if not s then return end
   local names = read(s.ConsoleKeys)

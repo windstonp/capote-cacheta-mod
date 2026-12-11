@@ -349,7 +349,15 @@ function host.enter(onReady, onFail)
   installHooks()
   state.entering = true
   state.tbl, state.gm = nil, nil
-  FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(TUTORIAL_VARIANT)
+  local started, startErr = pcall(function()
+    FindFirstOf("CapoteGameInstance"):StartTrucoTutorialMatch(TUTORIAL_VARIANT)
+  end)
+  if not started then
+    state.entering = false
+    log("erro: host: a mesa não abriu: " .. tostring(startErr))
+    if onFail then pcall(onFail, tostring(startErr)) end
+    return false
+  end
   log("host: indo para a mesa")
   local ticks, readyTicks, nextPoll = 0, 0, 0
   -- verifica a cada POLL_MS no relógio único (game thread)
