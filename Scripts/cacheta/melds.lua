@@ -133,7 +133,8 @@ function melds.best(hand, coringaRank)
   return { melds = ms, loose = loose }
 end
 
-function melds.findBatida(hand, coringaRank)
+-- forbiddenId (opcional): carta que não pode ser o descarte (a que acabou de vir do lixo).
+function melds.findBatida(hand, coringaRank, forbiddenId)
   local f, rebuild, full = solver(hand, coringaRank)
   local n = #hand
   if f(full) == n then
@@ -144,7 +145,7 @@ function melds.findBatida(hand, coringaRank)
   local bestI
   for i = 1, n do
     local rest = full & ~(1 << (i - 1))
-    if f(rest) == n - 1 then
+    if hand[i].id ~= forbiddenId and f(rest) == n - 1 then
       local c, b = hand[i], bestI and hand[bestI]
       local better = not b
         or (b.rank == coringaRank and c.rank ~= coringaRank)
