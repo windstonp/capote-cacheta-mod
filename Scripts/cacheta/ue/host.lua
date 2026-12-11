@@ -4,12 +4,14 @@
 
   Xf = { loc = {X,Y,Z}, rot = {Pitch,Yaw,Roll} }
   Table = {
-    seats[i] = { xf, mesh, name, pawn }   -- i = 1 é o humano; ordem: você, esquerda, frente, direita
-    monte, lixo, vira, center: Xf          -- deitados na mesa, com o verso para cima (Roll 0)
+    seats[i] = { xf, mesh, name, pawn, hand }  -- i = 1 é o humano; ordem: você, esquerda, frente, direita
+                                               -- hand (bots): frame do leque na mão, verso (+Z) para a mesa
+    monte, lixo, vira, center: Xf          -- deitados na mesa (cardview: identidade = face para cima)
     cameraXf() -> Xf                        -- câmera fixa da Cacheta
   }
 ]]
 local log = require("cacheta.ue.log")
+local fan_data = require("cacheta.fan_data")
 
 local host = {}
 
@@ -20,12 +22,18 @@ local POLL_MS = 300
 local SETTLE_TICKS = 4          -- ~1,2 s com tudo pronto antes de assumir a mesa
 local TIMEOUT_TICKS = 200       -- ~60 s
 -- Pilhas, em cm a partir do centro, no eixo "direita" de quem está no assento 1.
-local MONTE_OFFSET, VIRA_OFFSET, LIXO_OFFSET = -8, -19, 8
+local MONTE_OFFSET, VIRA_OFFSET, LIXO_OFFSET = -10, -23, 11
+-- e todas um pouco além do centro, para a sua mão não cobrir as pilhas
+local PILES_AHEAD = 7
 local TABLE_LIFT = 0.3
 -- Câmera: a partir da cabeça do jogador, em direção ao centro e para cima.
 local CAM_FORWARD, CAM_UP = 12, 14
 -- Ponto para onde a câmera olha: além do centro e um pouco acima, para pegar o rosto de quem está em frente.
 local CAM_AIM_AHEAD, CAM_AIM_UP = 25, 12
+-- Leque dos bots: a partir do socket da mão, em direção ao centro e para cima.
+local BOT_HAND_FORWARD, BOT_HAND_UP = 6, 17
+-- Rotação do frame do leque num frame (X para a mesa, Z para cima): +Z do leque para a mesa, +Y para cima.
+local BOT_HAND_ROT = { Pitch = 0, Yaw = 90, Roll = -90 }
 
 local state = { tbl = nil, cam = nil, entering = false }
 
@@ -95,16 +103,33 @@ local function build(gm)
   local len = math.sqrt(dx * dx + dy * dy)
   dx, dy = dx / len, dy / len
   local rx, ry = -dy, dx
-  local yaw = math.deg(math.atan(dy, dx)) - 90 -- eixo Y local (comprimento da carta) apontando para longe
+  -- comprimento da carta (Y local) ao longo da visão; +90 deixa o topo da face virado para longe de você
+  local yaw = math.deg(math.atan(dy, dx)) + 90
   local function onTable(offset)
     return {
-      loc = { X = center.X + rx * offset, Y = center.Y + ry * offset, Z = center.Z + TABLE_LIFT },
+      loc = {
+        X = center.X + rx * offset + dx * PILES_AHEAD,
+        Y = center.Y + ry * offset + dy * PILES_AHEAD,
+        Z = center.Z + TABLE_LIFT,
+      },
       rot = { Pitch = 0, Yaw = yaw, Roll = 0 },
     }
   end
 
   local camLoc = { X = me.X + dx * CAM_FORWARD, Y = me.Y + dy * CAM_FORWARD, Z = me.Z + CAM_UP }
   local km = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
+
+  for i = 2, SEATS do
+    local sl = seats[i].mesh:GetSocketLocation(FName(fan_data.socket))
+    local hx, hy = center.X - sl.X, center.Y - sl.Y
+    local hl = math.sqrt(hx * hx + hy * hy)
+    hx, hy = hx / hl, hy / hl
+    local r = km:ComposeRotators(BOT_HAND_ROT, { Pitch = 0, Yaw = math.deg(math.atan(hy, hx)), Roll = 0 })
+    seats[i].hand = {
+      loc = { X = sl.X + hx * BOT_HAND_FORWARD, Y = sl.Y + hy * BOT_HAND_FORWARD, Z = sl.Z + BOT_HAND_UP },
+      rot = { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll },
+    }
+  end
   local aim = { X = center.X + dx * CAM_AIM_AHEAD, Y = center.Y + dy * CAM_AIM_AHEAD, Z = center.Z + CAM_AIM_UP }
   local look = km:FindLookAtRotation(camLoc, aim)
   local camRot = { Pitch = look.Pitch, Yaw = look.Yaw, Roll = 0 }
@@ -161,6 +186,14 @@ function host.enter(onReady)
     return not state.entering and ticks > 0
   end)
   return true
+end
+
+-- Recalcula a mesa sem sair dela (mantém a câmera). Para o console de dev.
+function host.rebuild()
+  local gm = FindFirstOf("CapoteTrucoGameMode")
+  if not valid(gm) then return nil end
+  state.tbl = build(gm)
+  return state.tbl
 end
 
 -- Volta ao menu principal.

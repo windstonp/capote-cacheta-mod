@@ -45,6 +45,11 @@ function cards.rankLabel(rank) return LABELS[rank] end
 
 function cards.nextRank(rank) return rank % 13 + 1 end
 
+-- Índice da face no atlas do jogo (MI_Card_Atlas_BeteJack, Custom Primitive Data 0):
+-- linha = valor, coluna ♦ = 0, ♠ = 1, ♥ = 2, ♣ = 3.
+local ATLAS_COL = { D = 0, S = 1, H = 2, C = 3 }
+function cards.atlasIndex(card) return (card.rank - 1) * 4 + ATLAS_COL[card.suit] end
+
 function cards.assetPath(card)
   local name = "DA_Card_" .. LABELS[card.rank] .. "_" .. SUIT_ASSET[card.suit]
   return "/Game/0_Game/Betejack/Data/Cards/" .. SUIT_ASSET[card.suit] .. "/" .. name .. "." .. name

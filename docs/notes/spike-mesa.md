@@ -47,9 +47,10 @@
   - **A face é o Custom Primitive Data 0** (`CardMesh:SetCustomPrimitiveDataFloat(0, índice)`), num atlas de 4 colunas × 13 linhas.
   - **Índice:** `(rank − 1) * 4 + coluna`, com coluna ♦ = 0, ♠ = 1, ♥ = 2 e ♣ = 3.
   - Conferido: 0 = A♦, 2 = A♥, 3 = A♣, 5 = 2♠, 51 = K♣.
-- **Lados do Plane:** o +Z é o verso (o "C" azul do Capote) e o −Z é a face. O comprimento da carta fica no eixo Y local.
-  - **Em pé de frente para uma câmera com Yaw ψ:** `{Pitch = 0, Yaw = ψ + 90, Roll = 90}`.
-  - **Deitada na mesa:** Roll 0 mostra o verso para cima; Roll 180 mostra a face.
+- **Lados do Plane (corrigido na Tarefa 8):** na rotação identidade a carta mostra a **face** para +Z, com o topo da face no +Y local; o comprimento da carta fica no eixo Y local.
+  - Deitada na mesa com o topo longe de você: `Yaw = direção da visão + 90`, `Roll = 0` (face para cima). O verso sai virando 180° no eixo Y (`{Pitch = 0, Yaw = 180, Roll = 180}` composto antes).
+  - A raiz do ator é o próprio mesh, com escala (0.183, 0.267, 0.183): `SetActorScale3D` precisa multiplicar essa escala.
+  - `PlayMoveAnimation` só move a posição (não gira); o mod usa a própria interpolação (`LoopAsync` + `VLerp`/`RLerp`).
 - **Colisão:** o `CardMesh` do Blueprint é QueryOnly, mas o canal Visibility está em Overlap. A Tarefa 9 precisa de `SetCollisionResponseToChannel(0, 2)`.
 - `LoadAsset` devolve mais de um valor: guarde em uma variável antes de passar adiante.
 
@@ -58,3 +59,11 @@
 - `FindFirstOf("CapoteGameInstance"):OpenDefaultMainMenuWithTravelLoadingScreen()` devolve true e leva a `MenuSet_Street`.
 - O CachetaMenu continua funcionando: o bloco aparece com `dominoHidden` = 0.
 - `TrucoTutorial_IsCompleted(0)` continuou false depois do teste.
+
+## Leque (Tarefa 8)
+
+- O leque do Armário (`ACapoteRiveCharacterProof.PreviewCards`, 9 componentes) só é posicionado pelo C++ com a aba Baralho aberta.
+  - `fe:SetScreen(2)` abre o Armário. `fe:SetTab(n)` abre as Configurações, não a aba do Armário.
+  - Somar `clicks` em `Armario_C.tab4` (BARALHO) não troca a aba.
+- Por isso `fan_data.lua` é gerado por cálculo (arco de raio 40 cm, 6° entre cartas).
+- Os bots não usam o socket `card_socket_l` com a rotação dele: `host` monta `seats[i].hand` no socket, virado para o centro da mesa, e as cartas ficam com escala 0,6.
