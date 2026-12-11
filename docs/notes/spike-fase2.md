@@ -147,3 +147,34 @@ outro modo durante testes.
 | menuImage | `import` |
 | sounds | MetaSounds MS_* |
 | leave | `loadmap` |
+
+## Entrega
+
+Conferida no jogo em 11/12/2026 (Tarefa 9), com 152 testes passando. Capturas em `tools/shots/`.
+
+**Roteiro:**
+1. Menu: o bloco CACHETA com a arte da mesa (`f2_t8_tile`) e o cartão do menu (`f2_t9_c9menu`).
+2. JOGAR: menu, fade, CARREGANDO... e direto a mesa da Cacheta distribuindo (`f2_t9_c1_sheet`).
+3. Rodadas com teclas reais: compra (D troca a pilha, E compra), Espaço levanta a mão, A/D escolhe a carta, E descarta.
+   A carta que veio do lixo é recusada com aviso (`f2_t9_c4b`). O laço de E/E jogou até as batidas de `f2_t7_batida_sheet`
+   e `f2_t8_round_sheet` (jogos abertos por 3 s, depois a distribuição nova).
+4. F10 abre e fecha a TV do bar e a partida segue (`f2_t9_c7a`). Esc abre a pausa com SAIR DA PARTIDA (`f2_t9_c7b`).
+5. SAIR DA PARTIDA: "o mapa vai trocar; encerrando a partida" e "partida encerrada" antes do menu; no menu, 0 cartas e
+   0 linhas do HUD.
+6. Partida só de bots com 1 vida (`game.start{ botsOnly = true, lives = 1 }`, pelo console de dev com os módulos da
+   Cacheta carregados nele): batida, `partida: vencedor assento 3`, `partida encerrada`, `host: voltando ao menu`;
+   no menu, 0 cartas e 0 linhas (`f2_t9_c9end`).
+
+**Critérios do spec:**
+
+| # | Critério | Como foi conferido |
+|---|---|---|
+| 1 | Nada de outro modo | `f2_t9_c1_sheet`: nenhum quadro do tutorial, do HUD do Truco ou da palavra "tutorial"; pausa sem "tutorial" (`f2_t6_pause`). |
+| 2 | Câmera do assento | `f2_t9_c2`: a câmera do personagem (pitch -22), sem câmera do mod. |
+| 3 | Cartas na mão | `f2_t9_c3`: o leque na mão com Espaço; os bots seguram de costas. |
+| 4 | Teclas | A/D, E, Espaço, Shift, B e Esc (`f2_t9_c4a`, `f2_t9_c4b`, `f2_t9_c4c`); o mouse na Tarefa 5 (`f2_t5_m1`). |
+| 5 | HUD | `f2_t9_c2`: linhas de objetivo do jogo e as plaquinhas nativas; nenhum texto 3D (só o letreiro BAR do mapa). |
+| 6 | Sons | Embaralhar, distribuir e jogar tocam os MetaSounds do jogo; o log não tem erro de som. Confirmação de ouvido: do usuário. |
+| 7 | F10 e Esc | `f2_t9_c7a` e `f2_t9_c7b`; SAIR DA PARTIDA volta ao menu. No menu o jogo não tem TV, e o F10 não abre o console. |
+| 8 | Nada pisca | `f2_t9_c1_sheet` (entrada) e `f2_t8_round_sheet` (rodada nova). |
+| 9 | Estável | Sessão de 20:34 a 20:46 sem linha `erro` no `Cacheta.log` e sem dump novo; saída pela pausa e pelo fim da partida sem sobra no menu. |
