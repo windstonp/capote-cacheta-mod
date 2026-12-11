@@ -74,6 +74,14 @@ g.trucoContext = { path = "/Game/0_Game/Input/Truco/IMC_Truco.IMC_Truco", remove
 g.swallow = { "E", "A", "D", "SpaceBar", "LeftShift", "H" }
 g.swallowPriority = 1000
 g.bubbles = "none"
+-- Tarefa 6: o tutorial lê o E direto do teclado (nenhum contexto o engole). O passo 1 do roteiro
+-- (diálogo) vira InputTask (ETrucoTutorialStepType 7) com um InputID que nunca chega.
+g.tutorial = {
+  data = "/Game/0_Game/Truco/Data/DA_TrucoTutorial.DA_TrucoTutorial",
+  script = "PaulistaScript",
+  lockStepType = 7,
+  lockInputId = "CachetaPartida",
+}
 g.bubbleClass = "/Game/0_Game/Shared/Tutorial/BP_TutorialWidget.BP_TutorialWidget_C"
 
 -- Q6: o HUD do Capote não liga sem uma partida de Capote, e o do Truco tem placar de times.
@@ -94,12 +102,12 @@ g.hud = {
 }
 
 -- Q7: textos da pausa no VM do Board (CapoteRivePause.Board.RiveArtboard.BoundViewModel).
--- fields: trocados por texts.pauseText. truco: trocados pelos textos da Cacheta (texts.PAUSE).
+-- fields: trocados por texts.pauseText. truco: os textos da mesa, trocados pelos da Cacheta (texts.PAUSE).
 g.pause = {
   vm = "Board",
   fields = { "Leave.Label", "dialogTitle", "dialogLine", "kindValue" },
-  truco = { "modeTitle", "playersHint", "summary", "s0", "s1", "p0.roleLabel", "howTab0.Label", "trucoManilhaLabel", "trucoPaulista",
-            "trucoMineiro", "trucoOrderLabel", "trucoOrderCaption", "trucoStakeLabel", "trucoStakeNote" },
+  -- COMO JOGAR fica o manual do jogo (os desenhos da aba do Truco não trocam por texto: f2_t6_how)
+  truco = { "modeTitle", "playersHint", "summary", "s0", "s1", "p0.roleLabel" },
 }
 
 -- Q8: com o F10 fora das teclas do console do UE4SS, o próprio jogo abre e fecha a TV.

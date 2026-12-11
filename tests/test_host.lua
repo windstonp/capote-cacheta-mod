@@ -97,7 +97,7 @@ t.test("entry_holds_the_loading_screen_until_ready", function()
   t.eq(ue.events, { "show" })
   t.eq(gi.TravelLoadingFadeInDuration, 0) -- cobre de uma vez, sem fade de entrada
   fakeue.advance(ue, 3)
-  t.eq(ue.events, { "show", "dismiss", "ready", "hide" }) -- o tutorial para no escuro
+  t.eq(ue.events, { "show", "ready", "hide" })
   t.eq(gi.TravelLoadingFadeInDuration, 1)
 end)
 
@@ -109,7 +109,7 @@ t.test("map_load_outside_entry_leaves_the_loading_screen_alone", function()
   fakeue.loadMap(ue)
   fakeue.advance(ue, 3)
   fakeue.loadMap(ue) -- já na mesa: uma troca de mapa agora é saída, não entrada
-  t.eq(ue.events, { "show", "dismiss", "hide" })
+  t.eq(ue.events, { "show", "hide" })
 end)
 
 t.test("entry_failure_lifts_the_loading_screen", function()
@@ -142,7 +142,7 @@ t.test("truco_keys_off_at_ready_and_back_on_release", function()
   t.eq(#sub.calls, 4)
   t.eq(sub.calls[3], "add IMC_Truco 100")
   t.ok(sub.calls[4]:find("^remove Cacheta_IMC_Swallow"), sub.calls[4])
-  t.eq(ue.events, { "dismiss" }) -- sem cortina nesta entrada (sem troca de mapa): release não mexe nela
+  t.eq(ue.events, {}) -- sem cortina nesta entrada (sem troca de mapa): release não mexe nela
 end)
 
 t.test("truco_context_stays_when_remove_is_off", function()
@@ -175,14 +175,42 @@ t.test("map_change_stops_the_match_before_unload", function()
   t.eq(stops, 1)
 end)
 
--- O tutorial lê o E direto do teclado (nem sem o IMC_Player ele para: f2_t6_e): sem o popup,
--- o E não tem o que avançar e a partida continua congelada.
-t.test("tutorial_popup_dismissed_at_ready_so_e_cannot_advance_it", function()
+-- O tutorial lê o E direto do teclado (avança até sem o IMC_Player: f2_t6_e). O passo 1 (diálogo)
+-- vira uma tarefa de entrada que nunca chega, travado logo que o mapa carrega (antes de o tutorial
+-- começar): o E não tem o que confirmar (f2_t6_locks_sheet). O release devolve o passo original.
+t.test("tutorial_first_step_locked_from_map_load_until_release", function()
   local ue = fakeue.new()
   fakeue.trucoTable(ue)
-  local tutorial = FindFirstOf("TrucoTutorialSubsystem")
   local host = require("cacheta.ue.host")
-  host.enter(function() ue.events[#ue.events + 1] = "ready" end)
+  local step = ue.tutorialSteps[1]
+  host.enter(function() end)
+  fakeue.loadMap(ue)
+  t.eq(step.StepType, 7) -- InputTask
+  t.eq(step.InputID:ToString(), "CachetaPartida")
   fakeue.advance(ue, 3)
-  t.eq(ue.events, { "dismiss", "ready" })
+  host.release()
+  host.release()
+  t.eq(step.StepType, 0)
+  t.eq(step.InputID:ToString(), "None")
+  fakeue.loadMap(ue) -- troca de mapa fora da entrada: nada trava
+  t.eq(step.StepType, 0)
+end)
+
+t.test("tutorial_locked_even_if_the_map_hook_did_not_fire", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.advance(ue, 3)
+  t.eq(ue.tutorialSteps[1].StepType, 7)
+end)
+
+t.test("tutorial_not_locked_before_the_table_map_loads", function()
+  -- antes da troca de mapa o roteiro em memória ainda é o do menu: a viagem o recarrega limpo
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue, "World /Game/Maps/L_Menu.L_Menu")
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.advance(ue, 1)
+  t.eq(ue.tutorialSteps[1].StepType, 0)
 end)

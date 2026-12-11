@@ -175,6 +175,34 @@ local function trucoKeysBack()
   end
 end
 
+-- O tutorial lê o E direto do teclado, fora dos contextos de entrada (sem o IMC_Player ele ainda
+-- avança: f2_t6_e). O passo 1 (um diálogo, que o E confirma) vira uma tarefa de entrada que nunca
+-- chega (gamerefs.tutorial), travado logo que o mapa carrega, antes de o tutorial começar: o E não
+-- tem o que confirmar e a partida do Truco continua congelada (f2_t6_locks_sheet). É só na memória:
+-- release() devolve o passo, e o tutorial de verdade continua igual.
+local lock = { data = nil, step = nil, type = nil, input = nil }
+
+local function lockTutorial()
+  if lock.step then return end
+  local ref = gamerefs.tutorial
+  local data = StaticFindObject(ref.data)
+  if not valid(data) then return end
+  local step = data[ref.script].Steps[1]
+  lock.data, lock.step, lock.type, lock.input = data, step, step.StepType, step.InputID
+  step.StepType = ref.lockStepType
+  step.InputID = FName(ref.lockInputId)
+  log("host: tutorial do Truco travado no primeiro passo")
+end
+
+local function unlockTutorial()
+  local step, data = lock.step, lock.data
+  if not step then return end
+  lock.step, lock.data = nil, nil
+  if not valid(data) then return end -- o mapa já saiu e levou o roteiro travado
+  step.StepType = lock.type
+  step.InputID = lock.input
+end
+
 -- Saída (gamerefs.leave = "loadmap", spike-fase2 Q12): o gancho de antes da troca de mapa para a
 -- partida enquanto o mapa velho ainda existe. Armado só na mesa: a viagem até ela não é saída.
 local leave = { fn = nil, armed = false }
@@ -187,6 +215,8 @@ local function installHooks()
     if state.entering then
       local ok, err = pcall(curtainUp)
       if not ok then log("erro: host: cortina: " .. tostring(err)) end
+      ok, err = pcall(lockTutorial)
+      if not ok then log("erro: host: tutorial: " .. tostring(err)) end
     end
   end)
   RegisterLoadMapPreHook(function()
@@ -204,19 +234,12 @@ function host.onLeave(fn)
   installHooks()
 end
 
--- Devolve as teclas do Truco e tira a cortina. Pode ser chamado mais de uma vez.
+-- Devolve as teclas do Truco e o passo do tutorial, e tira a cortina. Pode ser chamado mais de uma vez.
 function host.release()
   leave.armed = false
   trucoKeysBack()
+  unlockTutorial()
   curtainDown()
-end
-
--- O tutorial lê o E direto do teclado, fora dos contextos de entrada (sem o IMC_Player ele ainda
--- avança: f2_t6_e). Sem o popup do primeiro aviso o E não tem o que avançar, e a partida do Truco
--- continua congelada (f2_t6_dismiss).
-local function stopTutorial()
-  local sub = FindFirstOf("TrucoTutorialSubsystem")
-  if valid(sub) then sub:DismissPopup() end
 end
 
 -- O tutorial fica parado no primeiro aviso; só assume a mesa depois que ele aparece.
@@ -348,12 +371,14 @@ function host.enter(onReady, onFail)
     nextPoll = now + POLL_MS / 1000
     ticks = ticks + 1
     local gm = FindFirstOf("CapoteTrucoGameMode")
-    if valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true) and allSeated(gm) and tutorialFrozen() then
+    local atTableMap = valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true)
+    -- reserva, se o gancho do mapa não travou; só no mapa da mesa (antes, a viagem recarrega o roteiro)
+    if atTableMap then lockTutorial() end
+    if atTableMap and allSeated(gm) and tutorialFrozen() then
       readyTicks = readyTicks + 1
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
         host.hideTruco()
-        stopTutorial()
         trucoKeysOff()
         local tbl, camRot = build(gm)
         takeCardsPose(tbl)

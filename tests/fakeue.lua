@@ -68,6 +68,9 @@ function M.new()
     ShowTravelLoadingScreen = function() ue.events[#ue.events + 1] = "show" end,
     HideTravelLoadingScreen = function(_, animate) ue.events[#ue.events + 1] = animate and "hide" or "hide now" end,
   })
+  -- roteiro do tutorial do Truco: o passo 1 é um diálogo (tipo 0), que o E confirma
+  ue.tutorialSteps = { { StepType = 0, InputID = FName("None") } }
+  ue.static["/Game/0_Game/Truco/Data/DA_TrucoTutorial.DA_TrucoTutorial"] = obj({ PaulistaScript = { Steps = ue.tutorialSteps } })
   ue.static["/Script/EnhancedInput.InputAction"] = obj({ name = "InputAction" })
   ue.static["/Script/EnhancedInput.InputMappingContext"] = obj({ name = "InputMappingContext" })
   -- subsistema do Enhanced Input: o IMC_Truco está ligado com prioridade 100 (medido na mesa nativa)
@@ -190,10 +193,7 @@ function M.trucoTable(ue, map)
   gm.pc = controllers[0]
   ue.first["CapoteTrucoGameMode"] = gm
   ue.first["World"] = world
-  ue.first["TrucoTutorialSubsystem"] = obj({
-    IsGameplayFrozen = function() return true end,
-    DismissPopup = function() ue.events[#ue.events + 1] = "dismiss" end,
-  })
+  ue.first["TrucoTutorialSubsystem"] = obj({ IsGameplayFrozen = function() return true end })
   ue.first["BP_TutorialWidget_C"] = obj({})
   return gm
 end
