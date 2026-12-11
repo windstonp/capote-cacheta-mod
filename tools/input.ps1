@@ -30,7 +30,7 @@ public static class Inp {
 $p = Get-Process -Name "Capote-Win64-Shipping" | Select-Object -First 1
 $h = $p.MainWindowHandle
 function Focus-Game { [Inp]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300 }
-$vk = @{ F10 = 0x79; B = 0x42; Esc = 0x1B; Enter = 0x0D; E = 0x45; Space = 0x20; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; Shift = 0xA0 }
+$vk = @{ F10 = 0x79; A = 0x41; D = 0x44; B = 0x42; Esc = 0x1B; Enter = 0x0D; E = 0x45; Space = 0x20; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; Shift = 0xA0 }
 $extended = @("Left", "Up", "Right", "Down")
 function Send-Key([string]$name, [bool]$down) {
   $v = [byte]$vk[$name]; $sc = [byte][Inp]::MapVirtualKey($v, 0)

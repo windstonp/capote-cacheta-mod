@@ -39,11 +39,25 @@ function Director:status(text, withCoringa)
   self.view:status(text)
 end
 
+-- Assentos: nome, vidas, se saiu e se é a vez dele (só durante a rodada).
 function Director:refreshSeats()
+  local r = self.match.round
+  local seats = {}
   for seat = 1, #self.match.players do
     local n = self.match.lives[seat]
-    self.view:seatLabel(seat, n > 0 and texts.seat(self:name(seat), n) or texts.out(self:name(seat)))
+    seats[seat] = {
+      name = self:name(seat),
+      lives = n,
+      out = n <= 0,
+      turn = r ~= nil and r.result == nil and r.turn == seat,
+    }
   end
+  self.view:seatsChanged(seats)
+end
+
+-- Fase da sua vez para a view (só quando há humano na mesa).
+function Director:humanTurn(turn)
+  if self.humanSeat then self.view:humanTurn(turn) end
 end
 
 function Director:refreshHumanHand()
@@ -66,6 +80,7 @@ function Director:startRound()
   local r = self.match:startRound()
   self.busy = true
   local secs = self.view:roundStarted(r, self.match) or 0
+  self:humanTurn({ phase = "wait" })
   self:refreshSeats()
   self:refreshHumanHand()
   self:schedule(secs, function() self:beginTurn() end)
@@ -74,9 +89,11 @@ end
 function Director:beginTurn()
   local r = self.match.round
   local seat = r.turn
+  self:refreshSeats()
   if self:isHuman(seat) then
     self:status(texts.yourDraw(), true)
     self.busy = false
+    self:humanTurn({ phase = "draw", lixo = #r.lixo > 0 })
   else
     self.busy = true
     self:status(texts.turnOf(self:name(seat)), true)
@@ -150,6 +167,7 @@ end
 
 function Director:endRound(result)
   self.busy = true
+  self:humanTurn({ phase = "over" })
   local m = self.match
   local out = m:finishRound(result)
   if result.draw then
@@ -191,21 +209,31 @@ function Director:humanDraw(source)
   if not ok then return nil, err end
   return self:doDraw(self.humanSeat, source, function()
     local r = self.match.round
-    self:status(texts.yourDiscard(r:canBater(self.humanSeat) ~= nil), true)
+    local canBater = r:canBater(self.humanSeat) ~= nil
+    self:status(texts.yourDiscard(canBater), true)
     self.busy = false
+    self:humanTurn({ phase = "discard", canBater = canBater })
   end)
 end
 
 function Director:humanDiscard(cardId)
   local ok, err = self:check()
   if not ok then return nil, err end
-  return self:doDiscard(self.humanSeat, cardId)
+  ok, err = self:doDiscard(self.humanSeat, cardId)
+  if ok then
+    self:humanTurn({ phase = "wait" })
+  elseif err == "cannot_discard_lixo_card" then
+    self.view:notice(texts.cantDiscardLixo())
+  end
+  return ok, err
 end
 
 function Director:humanBater()
   local ok, err = self:check()
   if not ok then return nil, err end
-  return self:doBater(self.humanSeat)
+  ok, err = self:doBater(self.humanSeat)
+  if not ok and err == "not_a_batida" then self.view:notice(texts.cantBater()) end
+  return ok, err
 end
 
 return Director

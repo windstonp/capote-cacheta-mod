@@ -6,6 +6,7 @@ local cardview = require("cacheta.ue.cardview")
 local hud = require("cacheta.ue.hud")
 local fan = require("cacheta.fan")
 local handorder = require("cacheta.handorder")
+local texts = require("cacheta.texts")
 local log = require("cacheta.ue.log")
 
 local DEAL_STEP, DEAL_EXTRA = 0.05, 0.5
@@ -257,7 +258,14 @@ function View:handChanged(seat, hand)
 end
 
 function View:status(text) hud.status(text) end
-function View:seatLabel(seat, text) hud.seat(seat, text) end
+function View:notice(text) hud.notice(text) end
+function View:seatsChanged(seats) hud.seats(seats) end
+
+-- Fase da sua vez: vai para os controles e para a linha de dicas.
+function View:humanTurn(turn)
+  self.onTurn(turn)
+  hud.hint(texts.hint(turn))
+end
 
 -- Abre os jogos de quem bateu no centro da mesa, uma fileira por jogo.
 function View:roundEnded(result, match)

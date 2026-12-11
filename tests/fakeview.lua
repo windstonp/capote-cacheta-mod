@@ -1,7 +1,9 @@
 -- View e agendador falsos para testar o director sem a Unreal.
 local M = {}
 
-local METHODS = { "roundStarted", "drew", "discarded", "handChanged", "status", "seatLabel", "roundEnded", "matchOver" }
+local METHODS = {
+  "roundStarted", "drew", "discarded", "handChanged", "status", "roundEnded", "matchOver", "humanTurn", "notice", "seatsChanged",
+}
 
 function M.newView(hooks)
   local v = { calls = {} }

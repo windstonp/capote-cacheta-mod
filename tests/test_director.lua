@@ -93,3 +93,94 @@ t.test("bot_only_matches_finish", function()
   local took = os.clock() - start
   t.ok(took < 20, "levou " .. took .. " s")
 end)
+
+local function C(id, rank, suit) return { id = id, rank = rank, suit = suit } end
+local function batidaHand()
+  return { C(1001, 1, "S"), C(1002, 2, "S"), C(1003, 3, "S"), C(1004, 4, "H"), C(1005, 4, "D"),
+           C(1006, 4, "C"), C(1007, 7, "C"), C(1008, 8, "C"), C(1009, 9, "C"), C(1010, 13, "D") }
+end
+local function phases(view)
+  local out = {}
+  for _, c in ipairs(view.calls) do if c.name == "humanTurn" then out[#out + 1] = c.args[1].phase end end
+  return out
+end
+
+t.test("human_turn_phases_follow_the_round", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  t.eq(phases(view), { "wait", "draw" })
+  t.ok(d:humanDraw("monte")); sch.pump()
+  t.eq(view:last("humanTurn").args[1].phase, "discard")
+  t.eq(type(view:last("humanTurn").args[1].canBater), "boolean")
+  t.ok(d:humanDiscard(m.round.hands[1][1].id))
+  t.eq(phases(view)[4], "wait")
+end)
+t.test("seats_changed_marks_turn", function()
+  local d, view, sch = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  local s = view:last("seatsChanged").args[1]
+  t.eq({ s[1].name, s[1].lives, s[1].out, s[1].turn, s[2].turn }, { "Alvesz", 5, false, true, false })
+end)
+t.test("refused_lixo_discard_shows_notice", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  m.round.lixo = { C(1001, 13, "D") }
+  t.ok(d:humanDraw("lixo")); sch.pump()
+  local ok, err = d:humanDiscard(1001)
+  t.eq({ ok, err }, { nil, "cannot_discard_lixo_card" })
+  t.eq(view:last("notice").args[1], "Essa carta veio do lixo: descarte outra")
+end)
+t.test("refused_bater_shows_notice", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  t.ok(d:humanDraw("monte")); sch.pump()
+  m.round.hands[1] = { C(1001, 1, "S"), C(1002, 3, "H"), C(1003, 5, "D"), C(1004, 7, "C"), C(1005, 9, "S"),
+                       C(1006, 11, "H"), C(1007, 13, "D"), C(1008, 2, "C"), C(1009, 6, "S"), C(1010, 10, "H") }
+  local ok, err = d:humanBater()
+  t.eq({ ok, err }, { nil, "not_a_batida" })
+  t.eq(view:last("notice").args[1], "Ainda não dá para bater")
+end)
+t.test("human_bater_ends_round_with_lives_lost", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  t.ok(d:humanDraw("monte")); sch.pump()
+  local r = m.round
+  r.fromLixo = nil; r.hands[1] = batidaHand()
+  t.ok(d:humanBater()); sch.pump()
+  t.eq(r.result.seat, 1); t.eq(m.lives[1], 5); t.ok(m.lives[2] < 5)
+  local p = phases(view); local sawOver = false
+  for _, x in ipairs(p) do if x == "over" then sawOver = true end end
+  t.ok(sawOver, "humanTurn over")
+end)
+t.test("reshuffle_notice_then_discard_prompt", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  m.round.monte = {}
+  m.round.lixo = { C(1001, 2, "S"), C(1002, 3, "S"), C(1003, 4, "S") }
+  t.ok(d:humanDraw("monte")); sch.pump()
+  local st = {}
+  for _, c in ipairs(view.calls) do if c.name == "status" then st[#st + 1] = c.args[1] end end
+  t.eq(st[#st - 1], "O monte acabou: o lixo foi embaralhado")
+  t.ok(startsWith(st[#st], "Sua vez: descarte"), st[#st])
+end)
+t.test("drawn_round_through_director_keeps_lives", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  m.round.monte = {}; m.round.lixo = { C(1001, 2, "S") }
+  t.ok(d:humanDraw("monte")); sch.pump()
+  t.eq(m.lives, { 5, 5, 5, 5 })
+  local saw = false
+  for _, c in ipairs(view.calls) do if c.name == "status" and c.args[1] == "Rodada empatada: ninguém perde vida" then saw = true end end
+  t.ok(saw, "aviso de empate")
+end)
+t.test("elimination_notice_names_the_player", function()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  m.lives[2] = 1
+  t.ok(d:humanDraw("monte")); sch.pump()
+  m.round.fromLixo = nil; m.round.hands[1] = batidaHand()
+  t.ok(d:humanBater()); sch.pump()
+  local saw = false
+  for _, c in ipairs(view.calls) do if c.name == "status" and c.args[1] == "Zé saiu da mesa" then saw = true end end
+  t.ok(saw, "aviso de eliminação")
+end)

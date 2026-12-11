@@ -3,6 +3,8 @@
   O seu rótulo (assento 1) não cabe acima da sua cabeça, que fica atrás da câmera: ele fica
   preso à câmera, no canto de cima à esquerda da sua mão.
 ]]
+local texts = require("cacheta.texts")
+
 local hud = {}
 
 -- Rótulos dos bots dos lados: entre o bot e o centro da mesa (para entrarem na tela), SEAT_UP acima da mesa.
@@ -107,6 +109,15 @@ end
 
 function hud.status(text) setText(state.status, text) end
 function hud.seat(seat, text) setText(state.seats[seat], text) end
+
+-- seats[i] = { name, lives, out, turn }
+function hud.seats(seats)
+  for i, s in ipairs(seats) do hud.seat(i, s.out and texts.out(s.name) or texts.seat(s.name, s.lives)) end
+end
+
+-- Até a Tarefa 7 (HUD do jogo): o aviso usa a linha de status e as dicas não aparecem.
+function hud.notice(text) hud.status(text) end
+function hud.hint(_) end
 
 function hud.clear()
   for _, a in ipairs(state.actors) do
