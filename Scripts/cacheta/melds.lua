@@ -79,28 +79,89 @@ local function popcount(m)
   return n
 end
 
--- Resolve a mão: candidatos (submáscaras que são jogo) e DP de cartas cobertas por máscara.
-local function solver(hand, coringaRank)
+-- Todas as submáscaras da mão que formam jogo. Em vez de testar as 2^n combinações, parte dos
+-- grupos que podem ser as naturais de um jogo (mesmo valor ou mesmo naipe) e acrescenta coringas.
+function melds.candidates(hand, coringaRank)
   local n = #hand
-  local cand = {}
-  for mask = 1, (1 << n) - 1 do
-    if popcount(mask) >= 3 then
-      local cs = {}
-      for i = 1, n do if mask & (1 << (i - 1)) ~= 0 then cs[#cs + 1] = hand[i] end end
-      if melds.isMeld(cs, coringaRank) then cand[#cand + 1] = mask end
+  local groups, byRank, bySuit = {}, {}, {}
+  local wild = {}
+  for i, c in ipairs(hand) do
+    byRank[c.rank] = byRank[c.rank] or {}
+    table.insert(byRank[c.rank], i)
+    bySuit[c.suit] = bySuit[c.suit] or {}
+    table.insert(bySuit[c.suit], i)
+    if c.rank == coringaRank then wild[#wild + 1] = i end
+  end
+  for _, g in pairs(byRank) do if #g >= 2 then groups[#groups + 1] = g end end
+  for _, g in pairs(bySuit) do if #g >= 2 then groups[#groups + 1] = g end end
+
+  -- combinações de coringas (até MAX_WILDS_PER_MELD), como máscaras
+  local wildCombos = { 0 }
+  local maxW = config.MAX_WILDS_PER_MELD
+  local function addCombos(from, mask, k)
+    if k == 0 then return end
+    for j = from, #wild do
+      local m = mask | (1 << (wild[j] - 1))
+      wildCombos[#wildCombos + 1] = m
+      addCombos(j + 1, m, k - 1)
     end
   end
+  addCombos(1, 0, maxW)
+
+  local seen, out = {}, {}
+  for _, g in ipairs(groups) do
+    for sub = 1, (1 << #g) - 1 do
+      local naturals, nmask = {}, 0
+      for j = 1, #g do
+        if sub & (1 << (j - 1)) ~= 0 then
+          naturals[#naturals + 1] = hand[g[j]]
+          nmask = nmask | (1 << (g[j] - 1))
+        end
+      end
+      if #naturals >= 2 then
+        for _, wm in ipairs(wildCombos) do
+          if wm & nmask == 0 then
+            local mask = nmask | wm
+            if not seen[mask] then
+              local total = #naturals
+              local x = wm
+              while x ~= 0 do total = total + (x & 1); x = x >> 1 end
+              if total >= 3 and fits(naturals, total) then
+                seen[mask] = true
+                out[#out + 1] = mask
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Analisa a mão uma vez: covered(mask) = máximo de cartas em jogos dentro da máscara;
+-- rebuild(mask) = jogos e soltas dessa melhor arrumação. Reaproveitado entre máscaras.
+function melds.analyze(hand, coringaRank)
+  local n = #hand
+  local byBit = {}
+  for i = 1, n do byBit[1 << (i - 1)] = {} end
+  for _, c in ipairs(melds.candidates(hand, coringaRank)) do
+    local size = popcount(c)
+    local low = c & -c
+    -- o DP escolhe sempre a carta de menor índice; basta indexar pelo bit mais baixo do candidato
+    table.insert(byBit[low], { mask = c, size = size })
+  end
   local memo, choice = {}, {}
-  local function f(mask)
+  local function covered(mask)
     if mask == 0 then return 0 end
     local v = memo[mask]
     if v then return v end
     local low = mask & -mask
-    local best, pick = f(mask & ~low), false
-    for _, c in ipairs(cand) do
-      if c & low ~= 0 and c & mask == c then
-        local s = popcount(c) + f(mask & ~c)
-        if s > best then best, pick = s, c end
+    local best, pick = covered(mask & ~low), false
+    for _, c in ipairs(byBit[low]) do
+      if c.mask & mask == c.mask then
+        local s = c.size + covered(mask & ~c.mask)
+        if s > best then best, pick = s, c.mask end
       end
     end
     memo[mask], choice[mask] = best, pick
@@ -109,7 +170,7 @@ local function solver(hand, coringaRank)
   local function rebuild(mask)
     local ms, loose = {}, {}
     while mask ~= 0 do
-      f(mask)
+      covered(mask)
       local c = choice[mask]
       if c then
         local m = {}
@@ -124,7 +185,12 @@ local function solver(hand, coringaRank)
     end
     return ms, loose
   end
-  return f, rebuild, (1 << n) - 1
+  return { hand = hand, covered = covered, rebuild = rebuild, full = (1 << n) - 1 }
+end
+
+local function solver(hand, coringaRank)
+  local a = melds.analyze(hand, coringaRank)
+  return a.covered, a.rebuild, a.full
 end
 
 function melds.best(hand, coringaRank)

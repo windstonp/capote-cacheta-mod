@@ -3,12 +3,6 @@ local melds = require("cacheta.melds")
 
 local bot = {}
 
-local function covered(b)
-  local n = 0
-  for _, m in ipairs(b.melds) do n = n + #m end
-  return n
-end
-
 -- Par próximo: duas soltas do mesmo valor (naipes diferentes) ou do mesmo naipe a até 2 de distância.
 local function nearPairs(loose)
   local n = 0
@@ -27,35 +21,34 @@ local function nearPairs(loose)
   return n
 end
 
-local function score(hand, coringaRank)
-  local b = melds.best(hand, coringaRank)
-  return 3 * covered(b) + nearPairs(b.loose)
-end
-
 function bot.chooseDraw(hand, lixoTop, coringaRank)
   if not lixoTop then return "monte" end
   if lixoTop.rank == coringaRank then return "lixo" end
   local with = { table.unpack(hand) }
   with[#with + 1] = lixoTop
-  if covered(melds.best(with, coringaRank)) > covered(melds.best(hand, coringaRank)) then return "lixo" end
+  local a = melds.analyze(with, coringaRank)
+  local withoutTop = a.full & ~(1 << (#with - 1))
+  if a.covered(a.full) > a.covered(withoutTop) then return "lixo" end
   return "monte"
 end
 
 function bot.chooseDiscard(hand, coringaRank, forbiddenId)
   local options = {}
-  for _, c in ipairs(hand) do
-    if c.id ~= forbiddenId and c.rank ~= coringaRank then options[#options + 1] = c end
+  for i, c in ipairs(hand) do
+    if c.id ~= forbiddenId and c.rank ~= coringaRank then options[#options + 1] = i end
   end
   if #options == 0 then
-    for _, c in ipairs(hand) do
-      if c.id ~= forbiddenId then options[#options + 1] = c end
+    for i, c in ipairs(hand) do
+      if c.id ~= forbiddenId then options[#options + 1] = i end
     end
   end
+  local a = melds.analyze(hand, coringaRank)
   local bestCard, bestScore
-  for _, c in ipairs(options) do
-    local rest = {}
-    for _, x in ipairs(hand) do if x.id ~= c.id then rest[#rest + 1] = x end end
-    local s = score(rest, coringaRank)
+  for _, i in ipairs(options) do
+    local c = hand[i]
+    local mask = a.full & ~(1 << (i - 1))
+    local _, loose = a.rebuild(mask)
+    local s = 3 * a.covered(mask) + nearPairs(loose)
     if not bestScore or s > bestScore or (s == bestScore and c.rank > bestCard.rank) then
       bestCard, bestScore = c, s
     end

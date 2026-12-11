@@ -60,3 +60,31 @@ t.test("fast_enough", function()
   local took = os.clock() - start
   t.ok(took < 2, "levou " .. took .. " s")
 end)
+
+t.test("candidates_match_bruteforce", function()
+  local r = rng.new(17)
+  for _ = 1, 60 do
+    local shoe = cards.shuffle(cards.newShoe(2), r)
+    local hand = {}; for i = 1, 10 do hand[i] = shoe[i] end
+    local w = r(13)
+    local brute = {}
+    for mask = 1, (1 << 10) - 1 do
+      local cs = {}
+      for i = 1, 10 do if mask & (1 << (i - 1)) ~= 0 then cs[#cs + 1] = hand[i] end end
+      if #cs >= 3 and melds.isMeld(cs, w) then brute[#brute + 1] = mask end
+    end
+    local fast = melds.candidates(hand, w)
+    table.sort(brute); table.sort(fast)
+    t.eq(fast, brute)
+  end
+end)
+
+t.test("analyze_shares_work_between_removals", function()
+  local h = cards.hand("7C 7D 7H 2S 3S 4S 9D 9H 9C KC")
+  local a = melds.analyze(h, W)
+  t.eq(a.covered(a.full), 9)
+  t.eq(a.covered(a.full & ~(1 << 9)), 9)   -- sem o KC, tudo em jogos
+  t.eq(a.covered(a.full & ~(1 << 0)), 6)   -- sem o 7C, a trinca de 7 cai
+  local ms, loose = a.rebuild(a.full)
+  t.eq(#loose, 1); t.eq(loose[1].id, h[10].id); t.eq(#ms, 3)
+end)
