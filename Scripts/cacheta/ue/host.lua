@@ -88,9 +88,7 @@ function host.hideTruco()
   for _, popup in ipairs(FindAllOf("BP_TutorialWidget_C") or {}) do
     if valid(popup) and not popup.bHidden then popup:SetActorHiddenInGame(true) end
   end
-  for _, c in ipairs(FindAllOf("CapoteRiveSeatTagComponent") or {}) do
-    if valid(c) then c:SetVisibility(false, true) end
-  end
+  -- as plaquinhas dos assentos ficam: são o HUD da Cacheta (hud.lua)
 end
 
 -- Cortina (gamerefs.loading = "loadingScreen", spike-fase2 Q9): a tela de carregamento do jogo,

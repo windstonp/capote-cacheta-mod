@@ -214,3 +214,13 @@ t.test("tutorial_not_locked_before_the_table_map_loads", function()
   fakeue.advance(ue, 1)
   t.eq(ue.tutorialSteps[1].StepType, 0)
 end)
+
+t.test("seat_tags_stay_for_the_hud", function()
+  -- as plaquinhas dos assentos são o HUD da Cacheta (Tarefa 7): a entrada não as esconde
+  local ue = fakeue.new()
+  local gm = fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.advance(ue, 3)
+  for i, tag in ipairs(gm.tags) do t.eq(tag.visible, true, "plaquinha " .. i) end
+end)

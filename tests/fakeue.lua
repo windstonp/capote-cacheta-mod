@@ -24,6 +24,7 @@ function M.new()
   _G.FindAllOf = function(name) return ue.all[name] end
   _G.StaticFindObject = function(path) return ue.static[path] end
   _G.FName = function(n) return { ToString = function() return n end, name = n } end
+  _G.FText = function(t) return { ToString = function() return t end, text = t } end
   ue.hooks = {}
   _G.RegisterHook = function(path, fn) ue.hooks[path] = fn; return 1, 2 end
   -- ganchos de troca de mapa: M.loadMap(ue) chama os de antes e depois do carregamento
@@ -99,16 +100,23 @@ function M.loadMap(ue)
   for _, fn in ipairs(ue.loadMapPost) do fn() end
 end
 
--- ViewModel de Rive falso: strings[nome] com Get/SetStringValue; children[nome] com GetViewModelValue.
+-- ViewModel de Rive falso: strings[nome] com Get/SetStringValue; children[nome] com GetViewModelValue;
+-- bools e colors com Get/SetBoolValue e SetColorValue (a cor não se lê, como na Unreal). Um campo em
+-- vm.fail dá erro em qualquer chamada.
 function M.viewModel(strings, children)
-  local vm = obj({ strings = strings or {}, children = children or {} })
+  local vm = obj({ strings = strings or {}, children = children or {}, bools = {}, colors = {}, fail = {} })
+  local function check(self, n) if self.fail[n] then error("campo " .. n .. " não existe") end end
   vm.GetStringValue = function(self, n, out)
+    check(self, n)
     local v = self.strings[n]
     if v == nil then return false end
     out.OutString = { ToString = function() return v end }
     return true
   end
-  vm.SetStringValue = function(self, n, v) self.strings[n] = v end
+  vm.SetStringValue = function(self, n, v) check(self, n); self.strings[n] = v end
+  vm.GetBoolValue = function(self, n, out) check(self, n); out.OutValue = self.bools[n] == true end
+  vm.SetBoolValue = function(self, n, v) check(self, n); self.bools[n] = v end
+  vm.SetColorValue = function(self, n, c) check(self, n); self.colors[n] = c end
   vm.GetViewModelValue = function(self, n, out)
     out.OutViewModel = self.children[n]
     return self.children[n] ~= nil
@@ -164,13 +172,14 @@ function M.trucoTable(ue, map)
   map = map or "World /Game/Maps/L_Bar.L_Bar"
   local world = obj({ GetFullName = function() return map end })
   local spots = { vec(-100, 0, 0), vec(0, -100, 0), vec(100, 0, 0), vec(0, 100, 0) }
-  local controllers = {}
+  local controllers, tags = {}, {}
   for i, p in ipairs(spots) do
     local mesh = obj({ GetSocketLocation = function() return vec(p.X, p.Y, p.Z + 150) end })
     local pawn = obj({
       looks = {},
       BP_OnTrucoLookingAtHandChanged = function(self, on) self.looks[#self.looks + 1] = on end,
       Mesh = mesh,
+      GetFullName = function() return "BP_CapotePawn_C /Game/Maps/L_Bar.L_Bar:PersistentLevel.Pawn_" .. i end,
       PlayerState = obj({ GetPlayerName = function() return { ToString = function() return "Bot" .. i end } end }),
       K2_GetActorLocation = function() return vec(p.X, p.Y, p.Z) end,
       K2_GetActorRotation = function() return { Pitch = 0, Yaw = 0, Roll = 0 } end,
@@ -178,7 +187,20 @@ function M.trucoTable(ue, map)
     local ctl = (i == 1) and playerController() or obj({})
     ctl.Pawn = pawn
     controllers[i - 1] = ctl
+    -- plaquinha do assento (acima da cabeça), com o VM do Rive
+    local vm = M.viewModel({ Name = "Bot" .. i, partnerLabel = "PARCEIRO" })
+    vm.bools.partner = (i == 3)
+    tags[i] = obj({
+      vm = vm, visible = true, world = nil, RelativeLocation = vec(0, 0, 40),
+      GetOwner = function() return pawn end,
+      GetUserWidgetObject = function() return obj({ Board = { RiveArtboard = { BoundViewModel = vm } } }) end,
+      IsVisible = function(self) return self.visible end,
+      SetVisibility = function(self, on) self.visible = on end,
+      K2_SetWorldLocation = function(self, loc) self.world = { X = loc.X, Y = loc.Y, Z = loc.Z } end,
+      K2_SetRelativeLocation = function(self, loc) self.RelativeLocation = loc; self.world = nil end,
+    })
   end
+  ue.all["CapoteRiveSeatTagComponent"] = tags
   local gm = obj({
     TrucoDeck = {
       TableCenter = anchor(vec(0, 0, 80), 0),
@@ -191,6 +213,7 @@ function M.trucoTable(ue, map)
     GetWorld = function() return world end,
   })
   gm.pc = controllers[0]
+  gm.tags = tags
   ue.first["CapoteTrucoGameMode"] = gm
   ue.first["World"] = world
   ue.first["TrucoTutorialSubsystem"] = obj({ IsGameplayFrozen = function() return true end })
@@ -198,9 +221,20 @@ function M.trucoTable(ue, map)
   return gm
 end
 
--- WidgetBlueprintLibrary falsa: anota cada modo de entrada pedido.
+-- WidgetBlueprintLibrary falsa: anota cada modo de entrada pedido; Create devolve um widget de
+-- objetivo do tutorial falso (TextBlock_105) e o guarda em wbl.created.
 function M.widgetLibrary(ue)
-  local wbl = obj({ modes = {} })
+  local wbl = obj({ modes = {}, created = {} })
+  wbl.Create = function(self, _, cls, owner)
+    local w = obj({ class = cls, owner = owner, text = nil, vis = nil, inViewport = false, removed = false })
+    w.TextBlock_105 = obj({ SetText = function(_, t) w.text = t:ToString() end })
+    w.AddToViewport = function(me, z) me.inViewport = true; me.z = z end
+    w.RemoveFromParent = function(me) me.removed = true; me.inViewport = false end
+    w.SetPositionInViewport = function(me, pos) me.pos = { X = pos.X, Y = pos.Y } end
+    w.SetVisibility = function(me, v) me.vis = v end
+    self.created[#self.created + 1] = w
+    return w
+  end
   wbl.SetInputMode_GameAndUIEx = function(self) self.modes[#self.modes + 1] = "GameAndUI" end
   wbl.SetInputMode_GameOnly = function(self) self.modes[#self.modes + 1] = "GameOnly" end
   ue.static["/Script/UMG.Default__WidgetBlueprintLibrary"] = wbl

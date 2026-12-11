@@ -1,7 +1,7 @@
 local t = require("t"); local texts = require("cacheta.texts"); local config = require("cacheta.config")
 
 t.test("seat_labels_pluralize", function()
-  t.eq(texts.seat("Zé", 1), "Zé · 1 vida"); t.eq(texts.seat("Zé", 3), "Zé · 3 vidas")
+  t.eq(texts.lives(1), "1 vida"); t.eq(texts.lives(3), "3 vidas"); t.eq(texts.seatOut(), "saiu da mesa")
 end)
 
 t.test("batida_texts", function()

@@ -4,9 +4,9 @@ local config = require("cacheta.config")
 
 local texts = {}
 
-local function lives(n) return n == 1 and "1 vida" or (n .. " vidas") end
-
-function texts.seat(name, n) return name .. " · " .. lives(n) end
+-- Plaquinha do assento: o nome na pílula e, no chip de cima, as vidas ou que saiu da mesa.
+function texts.lives(n) return n == 1 and "1 vida" or (n .. " vidas") end
+function texts.seatOut() return "saiu da mesa" end
 function texts.yourDraw() return "Sua vez: compre do monte ou do lixo" end
 function texts.yourDiscard(canBater)
   if canBater then return "Sua vez: descarte uma carta ou aperte B para bater" end
@@ -16,7 +16,7 @@ function texts.cantDiscardLixo() return "Essa carta veio do lixo: descarte outra
 function texts.cantBater() return "Ainda não dá para bater" end
 function texts.turnOf(name) return "Vez de " .. name end
 function texts.batida(name, livesLost)
-  return (name or "Você") .. " bateu! Os outros perdem " .. lives(livesLost)
+  return (name or "Você") .. " bateu! Os outros perdem " .. texts.lives(livesLost)
 end
 function texts.out(name) return name .. " saiu da mesa" end
 function texts.reshuffled() return "O monte acabou: o lixo foi embaralhado" end

@@ -95,9 +95,15 @@ g.hud = {
     -- posição na tela (pixels sem DPI): canto superior esquerdo, uma linha abaixo da outra
     x = 60, y = 120, dy = 70,
     zorder = 20,
-    -- plaquinhas: CapoteRiveSeatTagWidget.Board.RiveArtboard.BoundViewModel
-    tagClass = "CapoteRiveSeatTagWidget",
-    tagName = "Name", tagTurn = "Turn", tagPartner = "partner", tagBot = "Held", tagDealer = "pe",
+    -- plaquinhas (Tarefa 7): CapoteRiveSeatTagComponent → widget → Board.RiveArtboard.BoundViewModel
+    -- (SeatPlate, artboard TrucoTag). "ANTENOR · 5 VIDAS" não cabe na pílula (f2_t7_tags4): o nome fica
+    -- nela e as vidas vão no chip de cima (o do PARCEIRO, com outro texto: f2_t7_tags9). eliminated
+    -- escurece a pílula; cardShown é a carta do 21 da Bete.
+    tagComponent = "CapoteRiveSeatTagComponent",
+    tagName = "Name", tagTurn = "Turn", tagChip = "partner", tagChipText = "partnerLabel",
+    tagOut = "eliminated", tagCard = "cardShown", tagColor = "teamColor",
+    -- azul dos adversários: no Truco a Bete, em frente, é do seu time e fica vermelha (f2_t7_tags5)
+    opponentColor = { R = 0.03, G = 0.15, B = 0.75, A = 1 },
   },
 }
 

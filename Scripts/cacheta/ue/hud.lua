@@ -1,129 +1,228 @@
 --[[
-  Textos na mesa (TextRenderActor): nome e vidas de cada assento e uma linha de status no centro.
-  O seu rótulo (assento 1) não cabe acima da sua cabeça, que fica atrás da câmera: ele fica
-  preso à câmera, no canto de cima à esquerda da sua mão.
+  HUD da Cacheta no estilo do jogo (gamerefs.hud, kind "own"):
+  - Status, dica e aviso: linhas com o widget de objetivo do tutorial (W_TutorialEntry_C), no canto de
+    cima à esquerda. Linha vazia some.
+  - Assentos: as plaquinhas nativas de cada jogador (CapoteRiveSeatTagComponent), com o nome, as vidas no
+    chip de cima e o anel de vez. Acima da cabeça elas ficam fora da câmera do personagem (que olha a
+    mesa): o HUD as leva para cima da mesa, perto de cada um, e clear() devolve tudo.
 ]]
+local gamerefs = require("cacheta.ue.gamerefs")
 local texts = require("cacheta.texts")
+local clock = require("cacheta.ue.clock")
+local log = require("cacheta.ue.log")
 
 local hud = {}
 
--- Rótulos dos bots dos lados: entre o bot e o centro da mesa (para entrarem na tela), SEAT_UP acima da mesa.
--- O da frente: ao lado da cabeça, à direita na tela (no meio do caminho cobriria o rosto, e acima sai do quadro);
--- maior, porque está mais longe.
-local SEAT_TOWARD_CENTER, SEAT_UP, SEAT_SIZE = 0.5, 42, 4.5
-local FRONT_SEAT, FRONT_SIDE, FRONT_UP, FRONT_SIZE = 3, 45, 5, 6
-local STATUS_SIZE, STATUS_UP, STATUS_AHEAD = 4, 22, 15
-local HUMAN_LABEL = { loc = { X = 60, Y = -34, Z = -3 }, rot = { Pitch = 0, Yaw = 180, Roll = 0 } }
-local HUMAN_SIZE = 2.6
-local WHITE = { R = 255, G = 255, B = 255, A = 255 }
-local SHADOW = { R = 0, G = 0, B = 0, A = 255 }
--- Sombra: o mesmo texto em preto, um pouco atrás e deslocado para baixo/direita (fração do tamanho).
-local SHADOW_BACK, SHADOW_SHIFT = 0.3, 0.06
-local CENTER_H, CENTER_V = 1, 1 -- EHTA_Center, EVRTA_TextCenter
+local NOTICE_SECONDS = 2.5
+-- ESlateVisibility: HitTestInvisible (a linha não pega o clique nas cartas) e Collapsed
+local VISIBLE, COLLAPSED = 3, 1
+-- Onde ficam as plaquinhas: as dos lados entre o jogador e o centro da mesa, SEAT_UP acima dela (abaixo
+-- das linhas do HUD); a da frente ao lado da cabeça (no meio do caminho cobriria o rosto); a sua à frente
+-- da câmera, no canto de baixo à esquerda da mesa (f2_t7_tags10).
+local SEAT_TOWARD_CENTER, SEAT_UP = 0.5, 32
+local FRONT_SEAT, FRONT_SIDE, FRONT_UP = 3, 45, 5
+local YOUR_TAG = { X = 60, Y = -34, Z = -3 } -- à frente, à esquerda e abaixo da câmera
 
-local state = { seats = {}, status = nil, actors = {} }
+-- notice: geração do aviso (o relógio não cancela um after: o de um aviso antigo vê outra geração)
+local state = { lines = {}, tags = {}, notice = 0, warned = {} }
 
 local function valid(o) return o ~= nil and o:IsValid() end
-local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
+local function F() return gamerefs.hud.fields end
 
-local function spawnOne(loc, rot, size, color)
-  local cls = StaticFindObject("/Script/Engine.TextRenderActor")
-  local w = FindFirstOf("GameModeBase"):GetWorld()
-  local a = w:SpawnActor(cls, loc, rot)
-  a:K2_SetActorLocationAndRotation(loc, rot, false, {}, false)
-  local tr = a.TextRender
-  tr:SetWorldSize(size)
-  tr:SetHorizontalAlignment(CENTER_H)
-  tr:SetVerticalAlignment(CENTER_V)
-  tr:SetTextRenderColor(color)
-  tr:SetText(FText(""))
-  state.actors[#state.actors + 1] = a
-  return a
+-- Uma chamada ao VM ou a um widget; o que falha vai para o log uma vez só.
+local function try(what, fn)
+  local ok, err = pcall(fn)
+  if not ok and not state.warned[what] then
+    state.warned[what] = true
+    log("erro: hud: " .. what .. ": " .. tostring(err))
+  end
+  return ok
 end
 
--- Um texto = { front, shadow }.
-local function spawnText(loc, rot, size)
-  local back = km():GetForwardVector(rot)  -- o texto olha para +X; a sombra vai para -X
-  local right = km():GetRightVector(rot)
-  local up = km():GetUpVector(rot)
-  local k = size * SHADOW_SHIFT
-  local sl = {
-    X = loc.X - back.X * SHADOW_BACK + right.X * k - up.X * k,
-    Y = loc.Y - back.Y * SHADOW_BACK + right.Y * k - up.Y * k,
-    Z = loc.Z - back.Z * SHADOW_BACK + right.Z * k - up.Z * k,
-  }
-  return { front = spawnOne(loc, rot, size, WHITE), shadow = spawnOne(sl, rot, size, SHADOW) }
+local function setString(vm, k, v) try("plaquinha " .. k, function() vm:SetStringValue(k, v) end) end
+local function setBool(vm, k, v) try("plaquinha " .. k, function() vm:SetBoolValue(k, v) end) end
+
+-- Linhas -----------------------------------------------------------------------------------------
+
+local function makeLines()
+  local f = F()
+  local gm = FindFirstOf("CapoteTrucoGameMode")
+  local pc = valid(gm) and gm:GetControllerForSeat(0) or nil
+  local cls = StaticFindObject(gamerefs.hud.class)
+  if not valid(cls) and LoadAsset then cls = LoadAsset(gamerefs.hud.class) end
+  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+  if not (valid(pc) and valid(cls) and valid(wbl)) then
+    log("erro: hud: sem o widget das linhas")
+    return
+  end
+  for i, name in ipairs(f.lines) do
+    try("linha " .. name, function()
+      local w = wbl:Create(pc, cls, pc)
+      w:AddToViewport(f.zorder)
+      w:SetPositionInViewport({ X = f.x, Y = f.y + (i - 1) * f.dy }, true)
+      w:SetVisibility(COLLAPSED)
+      state.lines[name] = w
+    end)
+  end
 end
 
--- Virado para a câmera: o texto do TextRender aparece para quem olha do +X do ator.
-local function facing(loc, camLoc)
-  local r = km():FindLookAtRotation(loc, camLoc)
-  return { Pitch = r.Pitch, Yaw = r.Yaw, Roll = 0 }
+local function setLine(name, text)
+  local w = state.lines[name]
+  if not valid(w) then return end
+  text = text or ""
+  try("linha " .. name, function()
+    w[F().text]:SetText(FText(text))
+    w:SetVisibility(text == "" and COLLAPSED or VISIBLE)
+  end)
 end
 
-local function compose(child, parent)
-  local one = { X = 1, Y = 1, Z = 1 }
-  local t = km():ComposeTransforms(km():MakeTransform(child.loc, child.rot, one), km():MakeTransform(parent.loc, parent.rot, one))
-  local l, r, s = {}, {}, {}
-  km():BreakTransform(t, l, r, s)
-  return { X = l.X, Y = l.Y, Z = l.Z }, { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll }
+-- Plaquinhas -------------------------------------------------------------------------------------
+
+-- Eixos de uma rotação sem roll (frente, direita, cima), como na Unreal.
+local function axes(r)
+  local p, y = math.rad(r.Pitch), math.rad(r.Yaw)
+  local cp, sp, cy, sy = math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+  return { X = cp * cy, Y = cp * sy, Z = sp }, { X = -sy, Y = cy, Z = 0 }, { X = -sp * cy, Y = -sp * sy, Z = cp }
 end
 
-function hud.init(tbl)
-  hud.clear()
+local function spots(tbl)
   local cam = tbl.cameraXf()
   local c = tbl.center.loc
   local dx, dy = c.X - cam.loc.X, c.Y - cam.loc.Y
   local len = math.sqrt(dx * dx + dy * dy)
-  local statusLoc = { X = c.X + dx / len * STATUS_AHEAD, Y = c.Y + dy / len * STATUS_AHEAD, Z = c.Z + STATUS_UP }
-  state.status = spawnText(statusLoc, facing(statusLoc, cam.loc), STATUS_SIZE)
+  local out = {}
   for i, seat in ipairs(tbl.seats) do
     if i == 1 then
-      local loc, rot = compose(HUMAN_LABEL, cam)
-      state.seats[i] = spawnText(loc, rot, HUMAN_SIZE)
+      local fwd, right, up = axes(cam.rot)
+      local o, l = YOUR_TAG, cam.loc
+      out[i] = {
+        X = l.X + fwd.X * o.X + right.X * o.Y + up.X * o.Z,
+        Y = l.Y + fwd.Y * o.X + right.Y * o.Y + up.Y * o.Z,
+        Z = l.Z + fwd.Z * o.X + right.Z * o.Y + up.Z * o.Z,
+      }
+    elseif i == FRONT_SEAT then
+      local head = seat.mesh:GetSocketLocation(FName("head"))
+      -- à direita de quem olha da câmera
+      out[i] = { X = head.X - dy / len * FRONT_SIDE, Y = head.Y + dx / len * FRONT_SIDE, Z = head.Z + FRONT_UP }
     else
       local s = seat.xf.loc
-      local loc
-      if i == FRONT_SEAT then
-        local head = seat.mesh:GetSocketLocation(FName("head"))
-        local rx, ry = -dy / len, dx / len -- direita de quem olha da câmera
-        loc = { X = head.X + rx * FRONT_SIDE, Y = head.Y + ry * FRONT_SIDE, Z = head.Z + FRONT_UP }
-      else
-        loc = {
-          X = s.X + (c.X - s.X) * SEAT_TOWARD_CENTER,
-          Y = s.Y + (c.Y - s.Y) * SEAT_TOWARD_CENTER,
-          Z = c.Z + SEAT_UP,
-        }
-      end
-      state.seats[i] = spawnText(loc, facing(loc, cam.loc), i == FRONT_SEAT and FRONT_SIZE or SEAT_SIZE)
+      out[i] = {
+        X = s.X + (c.X - s.X) * SEAT_TOWARD_CENTER,
+        Y = s.Y + (c.Y - s.Y) * SEAT_TOWARD_CENTER,
+        Z = c.Z + SEAT_UP,
+      }
+    end
+  end
+  return out
+end
+
+local function tagOf(pawn)
+  local name = pawn:GetFullName()
+  for _, c in ipairs(FindAllOf(F().tagComponent) or {}) do
+    if valid(c) and c:GetOwner():GetFullName() == name then return c end
+  end
+end
+
+-- Guarda o que o HUD vai mudar na plaquinha (a cor não se lê: fica a dos adversários).
+local function save(comp)
+  local f = F()
+  local vm = comp:GetUserWidgetObject().Board.RiveArtboard.BoundViewModel
+  local rel = comp.RelativeLocation
+  local tag = { comp = comp, vm = vm, rel = { X = rel.X, Y = rel.Y, Z = rel.Z }, visible = comp:IsVisible(), strings = {}, bools = {} }
+  for _, k in ipairs({ f.tagName, f.tagChipText }) do
+    try("plaquinha " .. k, function()
+      local o = {}
+      vm:GetStringValue(k, o)
+      tag.strings[k] = o.OutString and o.OutString:ToString() or nil
+    end)
+  end
+  for _, k in ipairs({ f.tagChip, f.tagTurn, f.tagOut, f.tagCard }) do
+    try("plaquinha " .. k, function()
+      local o = {}
+      vm:GetBoolValue(k, o)
+      tag.bools[k] = o.OutValue == true
+    end)
+  end
+  return tag
+end
+
+local function placeTags(tbl)
+  local f = F()
+  local at = spots(tbl)
+  for i, seat in ipairs(tbl.seats) do
+    local comp = tagOf(seat.pawn)
+    if comp then
+      try("plaquinha " .. i, function()
+        local tag = save(comp)
+        state.tags[i] = tag
+        comp:K2_SetWorldLocation(at[i], false, {}, false)
+        comp:SetVisibility(true, true)
+        setBool(tag.vm, f.tagCard, false)
+        if i > 1 then
+          try("plaquinha " .. f.tagColor, function() tag.vm:SetColorValue(f.tagColor, f.opponentColor) end)
+        end
+      end)
+    else
+      log("erro: hud: assento " .. i .. " sem plaquinha")
     end
   end
 end
 
-local function setText(t, text)
-  if not t then return end
-  for _, a in ipairs({ t.front, t.shadow }) do
-    if valid(a) then a.TextRender:SetText(FText(text or "")) end
+-- API --------------------------------------------------------------------------------------------
+
+function hud.init(tbl)
+  hud.clear()
+  state.warned = {}
+  makeLines()
+  placeTags(tbl)
+end
+
+function hud.status(text) setLine("status", text) end
+function hud.hint(text) setLine("hint", text) end
+
+-- O aviso fica NOTICE_SECONDS e some; um aviso novo conta do zero.
+function hud.notice(text)
+  state.notice = state.notice + 1
+  local mine = state.notice
+  setLine("notice", text)
+  clock.after(NOTICE_SECONDS, function()
+    if state.notice == mine then setLine("notice", "") end
+  end)
+end
+
+-- seats[i] = { name, lives, out, turn }; i = 1 é você
+function hud.seats(seats)
+  local f = F()
+  for i, s in ipairs(seats) do
+    local tag = state.tags[i]
+    if tag and valid(tag.vm) then
+      setString(tag.vm, f.tagName, s.name)
+      setString(tag.vm, f.tagChipText, s.out and texts.seatOut() or texts.lives(s.lives))
+      setBool(tag.vm, f.tagChip, true)
+      setBool(tag.vm, f.tagOut, s.out == true)
+      setBool(tag.vm, f.tagTurn, s.turn == true and not s.out)
+    end
   end
 end
-
-function hud.status(text) setText(state.status, text) end
-function hud.seat(seat, text) setText(state.seats[seat], text) end
-
--- seats[i] = { name, lives, out, turn }
-function hud.seats(seats)
-  for i, s in ipairs(seats) do hud.seat(i, s.out and texts.out(s.name) or texts.seat(s.name, s.lives)) end
-end
-
--- Até a Tarefa 7 (HUD do jogo): o aviso usa a linha de status e as dicas não aparecem.
-function hud.notice(text) hud.status(text) end
-function hud.hint(_) end
 
 function hud.clear()
-  for _, a in ipairs(state.actors) do
-    if valid(a) then a:K2_DestroyActor() end
+  state.notice = state.notice + 1
+  for _, w in pairs(state.lines) do
+    if valid(w) then try("linhas", function() w:RemoveFromParent() end) end
   end
-  state.seats, state.status, state.actors = {}, nil, {}
+  for _, tag in pairs(state.tags) do
+    if valid(tag.comp) then
+      try("plaquinha", function()
+        tag.comp:K2_SetRelativeLocation(tag.rel, false, {}, false)
+        tag.comp:SetVisibility(tag.visible, true)
+      end)
+    end
+    if valid(tag.vm) then
+      for k, v in pairs(tag.strings) do setString(tag.vm, k, v) end
+      for k, v in pairs(tag.bools) do setBool(tag.vm, k, v) end
+    end
+  end
+  state.lines, state.tags = {}, {}
 end
 
 return hud
