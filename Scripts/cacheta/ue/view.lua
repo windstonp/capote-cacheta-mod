@@ -4,7 +4,9 @@
 ]]
 local cardview = require("cacheta.ue.cardview")
 local hud = require("cacheta.ue.hud")
-local fan = require("cacheta.fan")
+local handfan = require("cacheta.handfan")
+local gamerefs = require("cacheta.ue.gamerefs")
+local sounds = require("cacheta.ue.sounds")
 local handorder = require("cacheta.handorder")
 local texts = require("cacheta.texts")
 local log = require("cacheta.ue.log")
@@ -16,11 +18,14 @@ local RELAYOUT = 0.25
 local ROUND_END, MATCH_OVER = 3.0, 5.0
 local DRAWN_ROUND = 2.0
 local STACK = 0.04            -- cm entre cartas empilhadas
-local LIFT_SELECTED = 4       -- cm para cima no leque (a carta em foco)
 local PILE_LIFT = 1           -- cm acima da pilha (a carta do topo da pilha em foco)
 local FOCUS_MOVE = 0.12
-local MELD_SCALE = 0.8        -- jogos abertos na mesa no fim da rodada
-local MELD_STEP_X, MELD_STEP_Y, MELD_LIFT = 6, 12, 5 -- acima das pilhas (o monte cheio tem ~3 cm)
+-- Jogos abertos na mesa no fim da rodada (tbl.meldArea): cartas sobrepostas mostrando o canto.
+local MELD_STEP_X, MELD_STEP_Y = 3.2, 9
+local DEAL_SOUND_EVERY = 3
+local HAND = gamerefs.hand
+-- Na mão, a face fica para quem segura: das mãos dos bots você vê o verso.
+local FACE_TO_HOLDER = true
 
 local View = {}
 View.__index = View
@@ -43,10 +48,11 @@ function View.new(tbl, opts)
     focused = nil,      -- carta da sua mão em foco
     focusedPile = nil,  -- "monte" | "lixo" em foco
     dealing = false,
+    looking = {},       -- assento do bot -> olhando as cartas
     alive = true,
     token = 0,
   }, View)
-  self.handAnchor = cardview.compose(cardview.HUMAN_HAND_OFFSET, tbl.cameraXf())
+  sounds.init(tbl.deck)
   return self
 end
 
@@ -59,8 +65,19 @@ function View:later(seconds, fn)
 end
 
 function View:dispose()
+  for seat, on in pairs(self.looking) do
+    if on then pcall(self.botLook, self, seat, false) end
+  end
   self.alive = false
   self.token = self.token + 1
+end
+
+-- O bot levanta a mão para olhar as cartas (o evento do personagem, como o Espaço do Truco).
+function View:botLook(seat, on)
+  if (self.looking[seat] or false) == on then return end
+  self.looking[seat] = on
+  local pawn = self.tbl.seats[seat].pawn
+  if pawn and pawn:IsValid() then pawn[gamerefs.lookEvent](pawn, on) end
 end
 
 -- Layouts ----------------------------------------------------------------------
@@ -98,38 +115,29 @@ function View:layoutPileTops(seconds)
   if l then cardview.place(l, self.tbl.lixo, self:pileSlot("lixo", #lixo, #lixo, jitter(l)), true, seconds) end
 end
 
+-- Uma carta na mão do personagem do assento, no lugar i de um leque de n.
+function View:hold(seat, card, slot, seconds)
+  cardview.hold(card, self.tbl.seats[seat].mesh, HAND.socket, slot, FACE_TO_HOLDER, seconds)
+end
+
 function View:humanSlot(i, n)
-  local x = fan.slots(n)[i]
+  local x = handfan.slots(n, HAND)[i]
   local c = self.humanOrder[i]
-  if self.focused and c and c.id == self.focused.id then
-    x = { loc = { X = x.loc.X, Y = x.loc.Y + LIFT_SELECTED, Z = x.loc.Z }, rot = x.rot }
-  end
+  if self.focused and c and c.id == self.focused.id then x = handfan.lifted(x, HAND) end
   return x
 end
 
 function View:layoutHuman(seconds)
   local n = #self.humanOrder
-  for i, c in ipairs(self.humanOrder) do
-    cardview.place(c, self.handAnchor, self:humanSlot(i, n), true, seconds)
-  end
+  for i, c in ipairs(self.humanOrder) do self:hold(self.humanSeat, c, self:humanSlot(i, n), seconds) end
 end
 
--- Onde fica o leque de um bot. No modo só de bots, o assento 1 (a câmera) não tem mão de
--- personagem: as cartas dele ficam de costas onde estaria a sua mão.
-function View:botAnchor(seat)
-  local hand = self.tbl.seats[seat].hand
-  if hand then return hand, cardview.BOT_SCALE end
-  return self.handAnchor, nil
-end
-
+-- No modo só de bots o assento 1 também é um bot (as cartas na mão do seu personagem).
 function View:layoutBot(seat, seconds)
   local hand = self.round.hands[seat]
   if not hand then return end
-  local slots = fan.slots(#hand)
-  local anchor, scale = self:botAnchor(seat)
-  for i, c in ipairs(hand) do
-    cardview.place(c, anchor, slots[i], false, seconds, scale)
-  end
+  local slots = handfan.slots(#hand, HAND)
+  for i, c in ipairs(hand) do self:hold(seat, c, slots[i], seconds) end
 end
 
 function View:layoutSeat(seat, seconds)
@@ -194,6 +202,7 @@ function View:roundStarted(round, match)
   cardview.place(round.vira, self.tbl.vira, stacked(0), true, 0)
   -- o monte volta às posições de sempre (as cartas das mãos ficam por baixo até serem dadas)
   self:layoutMonte(0)
+  sounds.play("shuffle")
 
   -- distribui uma a uma, em rodízio a partir de quem vem depois do carteador
   local order, n = {}, #round.hands[round.seats[1]]
@@ -205,17 +214,13 @@ function View:roundStarted(round, match)
       order[#order + 1] = { seat = seat, j = j }
     end
   end
+  local slots = handfan.slots(n, HAND)
   for step, o in ipairs(order) do
     self:later((step - 1) * DEAL_STEP, function()
+      if step % DEAL_SOUND_EVERY == 1 then sounds.play("deal") end
       local seat, j = o.seat, o.j
-      if seat == self.humanSeat then
-        local c = self.humanOrder[j]
-        if c then cardview.place(c, self.handAnchor, fan.slots(n)[j], true, DEAL_MOVE) end
-      else
-        local c = round.hands[seat][j]
-        local anchor, scale = self:botAnchor(seat)
-        cardview.place(c, anchor, fan.slots(n)[j], false, DEAL_MOVE, scale)
-      end
+      local c = (seat == self.humanSeat) and self.humanOrder[j] or round.hands[seat][j]
+      if c then self:hold(seat, c, slots[j], DEAL_MOVE) end
     end)
   end
   local total = #order * DEAL_STEP + DEAL_EXTRA
@@ -228,13 +233,14 @@ end
 
 function View:drew(seat, card, source, reshuffled)
   if reshuffled then
+    sounds.play("shuffle")
     self:layoutMonte(0)
     self:layoutLixo(0)
   end
   if seat == self.humanSeat then
-    -- vai para a ponta do leque; o handChanged que vem logo depois reorganiza a mão
+    -- vai para a ponta direita do leque; o handChanged que vem logo depois reorganiza a mão
     local n = #self.round.hands[seat]
-    cardview.place(card, self.handAnchor, fan.slots(n)[n], true, MOVE)
+    self:hold(seat, card, handfan.slots(n, HAND)[n], MOVE)
   else
     self:layoutBot(seat, MOVE)
   end
@@ -243,6 +249,7 @@ end
 
 function View:discarded(seat, card)
   local k = #self.round.lixo
+  sounds.play("play")
   cardview.place(card, self.tbl.lixo, self:pileSlot("lixo", k, k, jitter(card)), true, MOVE)
   if seat ~= self.humanSeat then self:layoutBot(seat, RELAYOUT) end
   return MOVE
@@ -259,7 +266,13 @@ end
 
 function View:status(text) hud.status(text) end
 function View:notice(text) hud.notice(text) end
-function View:seatsChanged(seats) hud.seats(seats) end
+-- Os bots olham as cartas na vez deles e baixam a mão depois.
+function View:seatsChanged(seats)
+  hud.seats(seats)
+  for i, s in ipairs(seats) do
+    if i ~= self.humanSeat then self:botLook(i, s.turn and not s.out) end
+  end
+end
 
 -- Fase da sua vez: vai para os controles e para a linha de dicas.
 function View:humanTurn(turn)
@@ -267,7 +280,7 @@ function View:humanTurn(turn)
   hud.hint(texts.hint(turn))
 end
 
--- Abre os jogos de quem bateu no centro da mesa, uma fileira por jogo.
+-- Abre os jogos de quem bateu na mesa (tbl.meldArea), uma fileira por jogo.
 function View:roundEnded(result, match)
   self.focused, self.focusedPile = nil, nil
   if result.draw then return DRAWN_ROUND end
@@ -276,8 +289,8 @@ function View:roundEnded(result, match)
     local y = (j - (rows + 1) / 2) * MELD_STEP_Y
     for k, c in ipairs(meld) do
       local x = (k - (#meld + 1) / 2) * MELD_STEP_X
-      local l = { loc = { X = x, Y = y, Z = MELD_LIFT + j * 0.3 + k * STACK }, rot = ZERO_ROT }
-      cardview.place(c, self.tbl.center, l, true, MOVE, MELD_SCALE)
+      local l = { loc = { X = x, Y = y, Z = j * 0.3 + k * STACK }, rot = ZERO_ROT }
+      cardview.place(c, self.tbl.meldArea, l, true, MOVE)
     end
   end
   log("rodada: " .. (result.ten and "batida de 10" or "batida") .. " do assento " .. tostring(result.seat))

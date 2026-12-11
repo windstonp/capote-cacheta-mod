@@ -74,6 +74,14 @@ local function playerController()
   })
 end
 
+-- Componente de cena falso (âncora do deck) com posição e yaw.
+local function anchor(loc, yaw)
+  return obj({
+    K2_GetComponentLocation = function() return { X = loc.X, Y = loc.Y, Z = loc.Z } end,
+    K2_GetComponentRotation = function() return { Pitch = 0, Yaw = yaw, Roll = 0 } end,
+  })
+end
+
 -- A mesa do bar com 4 assentos e o tutorial congelado. Devolve o game mode falso.
 function M.trucoTable(ue, map)
   map = map or "World /Game/Maps/L_Bar.L_Bar"
@@ -98,7 +106,12 @@ function M.trucoTable(ue, map)
     controllers[i - 1] = ctl
   end
   local gm = obj({
-    TrucoDeck = { TableCenter = { K2_GetComponentLocation = function() return vec(0, 0, 80) end } },
+    TrucoDeck = {
+      TableCenter = anchor(vec(0, 0, 80), 0),
+      StackAnchor = anchor(vec(12, -2, 80), 0),
+      DiscardAnchor = anchor(vec(14, 4, 80), -30),
+      ViraAnchor = anchor(vec(17, -2, 79.5), 0),
+    },
     GetSeatCount = function() return 4 end,
     GetControllerForSeat = function(_, i) return controllers[i] end,
     GetWorld = function() return world end,

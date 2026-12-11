@@ -127,6 +127,7 @@ function game.stop()
   step("cursor", function() input.setCursor(false) end)
   step("console", function() consolekeys.restore() end)
   step("cartas", function() cardview.destroyAll() end)
+  step("pose", function() host.restorePose() end)
   step("textos", function() hud.clear() end)
   log("partida encerrada")
 end

@@ -46,6 +46,12 @@ g.hand = {
   },
 }
 
+-- Q3 (Tarefa 4): pose dos personagens à mesa. CurrentState (CharacterState) escolhe a pose base da
+-- animação: 0 sentado à toa, 1 em pé, 2 sentado com as cartas na mesa (CardsIdle, como no Truco).
+-- Com 2, o evento de olhar levanta e abaixa a mão (em 0, nos bots, não levanta). Captura f2_t4ws/f2_t4vs.
+g.cardsPose = { field = "CurrentState", value = 2 }
+g.lookEvent = "BP_OnTrucoLookingAtHandChanged"
+
 -- Q3: a carta do Truco na mão mede 5,5 × 8,0 cm; a do 21 da Bete, 18,3 × 26,7. scale multiplica a
 -- escala própria da carta do 21 (no mundo). Na identidade a face fica para o jogador (faceFix nulo).
 g.card = { scale = 0.298, faceFix = { Pitch = 0, Yaw = 0, Roll = 0 } }

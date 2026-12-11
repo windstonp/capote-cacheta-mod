@@ -3,9 +3,12 @@
   Convenção (conferida no jogo): num Xf qualquer, a carta na identidade mostra a FACE para +Z,
   com o topo da face no +Y local. faceUp = false vira a carta (180° no eixo do comprimento, Y fixo)
   e mostra o verso para +Z.
+  Todas as cartas têm o tamanho das do Truco (gamerefs.card.scale). Na mão, a carta fica presa ao
+  socket do personagem e acompanha a animação dele (hold).
   Xf = { loc = {X,Y,Z}, rot = {Pitch,Yaw,Roll} }
 ]]
 local cards = require("cacheta.cards")
+local gamerefs = require("cacheta.ue.gamerefs")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
 
@@ -13,14 +16,10 @@ local cardview = {}
 
 local CARD_CLASS = "/Game/0_Game/Betejack/Actors/BP_CardBeteJack.BP_CardBeteJack_C"
 local CARD_CLASS_NAME = "BP_CardBeteJack_C"
--- Mão do humano: frame do leque a partir da câmera fixa. Com esta rotação, o frame do leque
--- tem +Z apontando para a câmera, +Y para cima e -X para a direita da tela.
-cardview.HUMAN_HAND_OFFSET = { loc = { X = 48, Y = 0, Z = -25 }, rot = { Pitch = 0, Yaw = -90, Roll = -90 } }
--- Cartas na mão dos bots ficam menores (as cartas do jogo têm 18 × 27 cm).
-cardview.BOT_SCALE = 0.6
 local FLIP = { loc = { X = 0, Y = 0, Z = 0 }, rot = { Pitch = 0, Yaw = 180, Roll = 180 } }
 local QUERY_ONLY, ECC_VISIBILITY, ECR_BLOCK = 1, 0, 2
-local KEEP_WORLD = 1
+local KEEP_WORLD, SNAP_TO_TARGET = 1, 2
+local RTS_WORLD = 0
 
 local pool = {} -- card.id -> { actor, card, faceUp }
 local tweens = {} -- card.id -> animação em curso no relógio (uma nova cancela a anterior)
@@ -29,11 +28,13 @@ local state = { cls = nil }
 local function valid(o) return o ~= nil and o:IsValid() end
 local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
 
--- A raiz do ator é o próprio mesh, com escala própria (0.183, 0.267, 0.183): escalas são relativas a ela.
+-- A raiz do ator é o próprio mesh, com escala própria (0.183, 0.267, 0.183): escalas são relativas a
+-- ela, vezes gamerefs.card.scale (a carta do 21 tem 18 × 27 cm; a do Truco, 5,5 × 8).
 local baseScale = nil
 local function scaled(k)
   local b = baseScale or { X = 1, Y = 1, Z = 1 }
-  return { X = b.X * k, Y = b.Y * k, Z = b.Z * k }
+  local m = gamerefs.card.scale * k
+  return { X = b.X * m, Y = b.Y * m, Z = b.Z * m }
 end
 local function toXf(t)
   local loc, rot, scale = {}, {}, {}
@@ -120,12 +121,17 @@ local function stopTween(id)
   tweens[id] = nil
 end
 
-local function animate(id, a, target, toScale, seconds)
+local function v3(v) return { X = v.X, Y = v.Y, Z = v.Z } end
+local function r3(r) return { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll } end
+
+-- relative = true: anima a posição relativa ao pai (a carta já presa na mão segue a animação dele).
+-- done() roda no fim (prender a carta no socket).
+local function animate(id, a, target, toScale, seconds, relative, done)
   stopTween(id)
-  local l0, r0, s0 = a:K2_GetActorLocation(), a:K2_GetActorRotation(), a:GetActorScale3D()
-  local fromLoc = { X = l0.X, Y = l0.Y, Z = l0.Z }
-  local fromRot = { Pitch = r0.Pitch, Yaw = r0.Yaw, Roll = r0.Roll }
-  local fromScale = { X = s0.X, Y = s0.Y, Z = s0.Z }
+  local root = a.RootComponent
+  local fromLoc = relative and v3(root.RelativeLocation) or v3(a:K2_GetActorLocation())
+  local fromRot = relative and r3(root.RelativeRotation) or r3(a:K2_GetActorRotation())
+  local fromScale = v3(a:GetActorScale3D())
   local t0 = nil
   local h
   h = clock.every(function(now)
@@ -134,7 +140,12 @@ local function animate(id, a, target, toScale, seconds)
     t0 = t0 or now
     local u = math.min(1, (now - t0) / seconds)
     local e = u * u * (3 - 2 * u)
-    a:K2_SetActorLocationAndRotation(km():VLerp(fromLoc, target.loc, e), km():RLerp(fromRot, target.rot, e, true), false, {}, false)
+    local loc, rot = km():VLerp(fromLoc, target.loc, e), km():RLerp(fromRot, target.rot, e, true)
+    if relative then
+      root:K2_SetRelativeLocationAndRotation(loc, rot, false, {}, false)
+    else
+      a:K2_SetActorLocationAndRotation(loc, rot, false, {}, false)
+    end
     a:SetActorScale3D({
       X = fromScale.X + (toScale.X - fromScale.X) * e,
       Y = fromScale.Y + (toScale.Y - fromScale.Y) * e,
@@ -142,6 +153,7 @@ local function animate(id, a, target, toScale, seconds)
     })
     if u >= 1 then
       tweens[id] = nil
+      if done then done() end
       return true
     end
     return false
@@ -150,7 +162,7 @@ local function animate(id, a, target, toScale, seconds)
 end
 
 -- Põe a carta em parentXf ∘ localXf (no mundo). seconds > 0 anima. scale (padrão 1) vale para
--- a carta e para o deslocamento local (leque dos bots: cardview.BOT_SCALE).
+-- a carta e para o deslocamento local.
 function cardview.place(card, parentXf, localXf, faceUp, seconds, scale)
   local k = scale or 1
   local a = cardview.actorOf(card)
@@ -166,6 +178,39 @@ function cardview.place(card, parentXf, localXf, faceUp, seconds, scale)
     stopTween(card.id)
     a:K2_SetActorLocationAndRotation(target.loc, target.rot, false, {}, false)
     a:SetActorScale3D(scaled(k))
+  end
+  pool[card.id].faceUp = faceUp
+end
+
+local function attachedTo(a, mesh, socket)
+  local parent = a.RootComponent:GetAttachParent()
+  return valid(parent) and parent:GetAddress() == mesh:GetAddress()
+    and a.RootComponent:GetAttachSocketName():ToString() == socket
+end
+
+-- Na mão: a carta fica presa ao socket do mesh do personagem, em slotXf (relativo ao socket).
+-- faceUp = true mostra a face para quem segura (os outros veem o verso). seconds > 0 anima:
+-- de fora da mão, pelo mundo até o socket e então prende; já na mão, pela posição relativa.
+function cardview.hold(card, mesh, socket, slotXf, faceUp, seconds)
+  local a = cardview.actorOf(card)
+  local pose = localPose({ loc = slotXf.loc, rot = km():ComposeRotators(gamerefs.card.faceFix, slotXf.rot) }, faceUp)
+  local size = scaled(1)
+  local function attach()
+    if not (valid(a) and valid(mesh)) then return end
+    a:K2_AttachToComponent(mesh, FName(socket), SNAP_TO_TARGET, SNAP_TO_TARGET, SNAP_TO_TARGET, true)
+    a.RootComponent:K2_SetRelativeLocationAndRotation(pose.loc, pose.rot, false, {}, false)
+    a:SetActorScale3D(size)
+  end
+  local inHand = attachedTo(a, mesh, socket)
+  if not (seconds and seconds > 0) then
+    stopTween(card.id)
+    attach()
+  elseif inHand then
+    animate(card.id, a, pose, size, seconds, true)
+  else
+    detach(a)
+    local target = cardview.compose(pose, toXf(mesh:GetSocketTransform(FName(socket), RTS_WORLD)))
+    animate(card.id, a, target, size, seconds, false, attach)
   end
   pool[card.id].faceUp = faceUp
 end

@@ -4,14 +4,17 @@
 
   Xf = { loc = {X,Y,Z}, rot = {Pitch,Yaw,Roll} }
   Table = {
-    seats[i] = { xf, mesh, name, pawn, hand }  -- i = 1 é o humano; ordem: você, esquerda, frente, direita
-                                               -- hand (bots): frame do leque na mão, verso (+Z) para a mesa
-    monte, lixo, vira, center: Xf          -- deitados na mesa (cardview: identidade = face para cima)
-    cameraXf() -> Xf                        -- câmera fixa da Cacheta
+    seats[i] = { xf, mesh, name, pawn }  -- i = 1 é o humano; ordem: você, esquerda, frente, direita
+                                         -- mesh: o do personagem (as cartas vão no socket da mão)
+    monte, vira: Xf                      -- as âncoras do deck do Truco (cardview: identidade = face para cima)
+    lixo: Xf                             -- ao lado do monte, do lado oposto ao da vira
+    center: Xf                           -- centro da mesa, com o topo das cartas longe de você
+    meldArea: Xf                         -- onde abrem os jogos de quem bateu (longe das pilhas)
+    cameraXf() -> Xf                     -- câmera fixa da Cacheta
   }
 ]]
 local log = require("cacheta.ue.log")
-local fan_data = require("cacheta.fan_data")
+local gamerefs = require("cacheta.ue.gamerefs")
 local clock = require("cacheta.ue.clock")
 
 local host = {}
@@ -22,22 +25,20 @@ local SEATS = 4
 local POLL_MS = 300
 local SETTLE_TICKS = 4          -- ~1,2 s com tudo pronto antes de assumir a mesa
 local TIMEOUT_TICKS = 200       -- ~60 s
--- Pilhas, em cm a partir do centro, no eixo "direita" de quem está no assento 1.
-local MONTE_OFFSET, VIRA_OFFSET, LIXO_OFFSET = -10, -23, 11
--- e todas um pouco além do centro, para a sua mão não cobrir as pilhas
-local PILES_AHEAD = 7
 local TABLE_LIFT = 0.3
+-- Jogos abertos no fim da rodada: a partir do centro, para o lado oposto ao do monte.
+local MELD_AWAY = 9
+-- Lixo: ao lado do monte, do lado oposto ao da vira (a DiscardAnchor do Truco fica atrás do monte e
+-- o esconde de quem joga; captura f2_t4_top). A carta girada (-30°) não encosta no monte a 8,5 cm.
+local LIXO_SIDE = 8.5
 -- Câmera: a partir da cabeça do jogador, em direção ao centro e para cima.
 local CAM_FORWARD, CAM_UP = 12, 14
 -- Ponto para onde a câmera olha: além do centro e um pouco acima, para pegar o rosto de quem está em frente.
 local CAM_AIM_AHEAD, CAM_AIM_UP = 25, 12
--- Leque dos bots: a partir do socket da mão, em direção ao centro e para cima.
-local BOT_HAND_FORWARD, BOT_HAND_UP = 6, 17
--- Rotação do frame do leque num frame (X para a mesa, Z para cima): +Z do leque para a mesa, +Y para cima.
-local BOT_HAND_ROT = { Pitch = 0, Yaw = 90, Roll = -90 }
 
 -- gm: o game mode da mesa que a Cacheta assumiu; se a mesa recarregar (mesmo mapa), ele some.
-local state = { tbl = nil, cam = nil, gm = nil, entering = false }
+-- poses: { { pawn, value } } com a pose de antes de a Cacheta sentar todos com as cartas.
+local state = { tbl = nil, cam = nil, gm = nil, entering = false, poses = {} }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 
@@ -104,8 +105,22 @@ local function allSeated(gm)
   return true
 end
 
+local function anchorXf(comp) return xf(comp:K2_GetComponentLocation(), comp:K2_GetComponentRotation()) end
+
+local function lixoBeside(monte, vira, rot)
+  local vx, vy = vira.loc.X - monte.loc.X, vira.loc.Y - monte.loc.Y
+  local vl = math.sqrt(vx * vx + vy * vy)
+  if vl < 1e-3 then vx, vy, vl = -1, 0, 1 end
+  return {
+    loc = { X = monte.loc.X - vx / vl * LIXO_SIDE, Y = monte.loc.Y - vy / vl * LIXO_SIDE, Z = monte.loc.Z },
+    rot = rot,
+  }
+end
+
 local function build(gm)
-  local center = gm.TrucoDeck.TableCenter:K2_GetComponentLocation()
+  local deck = gm.TrucoDeck
+  local center = deck.TableCenter:K2_GetComponentLocation()
+  local monte, vira = anchorXf(deck.StackAnchor), anchorXf(deck.ViraAnchor)
   local seats = {}
   for i = 0, SEATS - 1 do
     local pawn = gm:GetControllerForSeat(i).Pawn
@@ -118,51 +133,60 @@ local function build(gm)
     }
   end
 
-  -- direção de quem está no assento 1 para o centro, e o "lado direito" dessa visão
+  -- direção de quem está no assento 1 para o centro
   local me = seats[1].pawn.Mesh:GetSocketLocation(FName("head"))
   local dx, dy = center.X - me.X, center.Y - me.Y
   local len = math.sqrt(dx * dx + dy * dy)
   dx, dy = dx / len, dy / len
-  local rx, ry = -dy, dx
   -- comprimento da carta (Y local) ao longo da visão; +90 deixa o topo da face virado para longe de você
   local yaw = math.deg(math.atan(dy, dx)) + 90
-  local function onTable(offset)
-    return {
-      loc = {
-        X = center.X + rx * offset + dx * PILES_AHEAD,
-        Y = center.Y + ry * offset + dy * PILES_AHEAD,
-        Z = center.Z + TABLE_LIFT,
-      },
-      rot = { Pitch = 0, Yaw = yaw, Roll = 0 },
-    }
-  end
+  local centerXf = { loc = { X = center.X, Y = center.Y, Z = center.Z + TABLE_LIFT }, rot = { Pitch = 0, Yaw = yaw, Roll = 0 } }
+  local stack = deck.StackAnchor:K2_GetComponentLocation()
+  local ax, ay = center.X - stack.X, center.Y - stack.Y
+  local al = math.sqrt(ax * ax + ay * ay)
+  if al < 1e-3 then ax, ay, al = 0, 0, 1 end
+  local meldArea = {
+    loc = { X = centerXf.loc.X + ax / al * MELD_AWAY, Y = centerXf.loc.Y + ay / al * MELD_AWAY, Z = centerXf.loc.Z },
+    rot = centerXf.rot,
+  }
 
   local camLoc = { X = me.X + dx * CAM_FORWARD, Y = me.Y + dy * CAM_FORWARD, Z = me.Z + CAM_UP }
   local km = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
 
-  for i = 2, SEATS do
-    local sl = seats[i].mesh:GetSocketLocation(FName(fan_data.socket))
-    local hx, hy = center.X - sl.X, center.Y - sl.Y
-    local hl = math.sqrt(hx * hx + hy * hy)
-    hx, hy = hx / hl, hy / hl
-    local r = km:ComposeRotators(BOT_HAND_ROT, { Pitch = 0, Yaw = math.deg(math.atan(hy, hx)), Roll = 0 })
-    seats[i].hand = {
-      loc = { X = sl.X + hx * BOT_HAND_FORWARD, Y = sl.Y + hy * BOT_HAND_FORWARD, Z = sl.Z + BOT_HAND_UP },
-      rot = { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll },
-    }
-  end
   local aim = { X = center.X + dx * CAM_AIM_AHEAD, Y = center.Y + dy * CAM_AIM_AHEAD, Z = center.Z + CAM_AIM_UP }
   local look = km:FindLookAtRotation(camLoc, aim)
   local camRot = { Pitch = look.Pitch, Yaw = look.Yaw, Roll = 0 }
 
   return {
     seats = seats,
-    center = onTable(0),
-    monte = onTable(MONTE_OFFSET),
-    vira = onTable(VIRA_OFFSET),
-    lixo = onTable(LIXO_OFFSET),
+    center = centerXf,
+    meldArea = meldArea,
+    monte = monte,
+    vira = vira,
+    lixo = lixoBeside(monte, vira, anchorXf(deck.DiscardAnchor).rot),
+    deck = deck,
     cameraXf = function() return { loc = camLoc, rot = camRot } end,
   }, camLoc, camRot
+end
+
+-- Todos sentados com as cartas na mesa, como no Truco (gamerefs.cardsPose).
+local function takeCardsPose(tbl)
+  local field, value = gamerefs.cardsPose.field, gamerefs.cardsPose.value
+  state.poses = {}
+  for _, seat in ipairs(tbl.seats) do
+    local pawn = seat.pawn
+    state.poses[#state.poses + 1] = { pawn = pawn, value = pawn[field] }
+    pawn[field] = value
+  end
+end
+
+-- Devolve a pose de antes (fim da partida).
+function host.restorePose()
+  local field = gamerefs.cardsPose.field
+  for _, p in ipairs(state.poses) do
+    if valid(p.pawn) then p.pawn[field] = p.value end
+  end
+  state.poses = {}
 end
 
 local function takeCamera(gm, camLoc, camRot)
@@ -205,6 +229,7 @@ function host.enter(onReady, onFail)
         state.entering = false
         host.hideTruco()
         local tbl, camLoc, camRot = build(gm)
+        takeCardsPose(tbl)
         state.cam = takeCamera(gm, camLoc, camRot)
         state.tbl, state.gm = tbl, gm
         log("host: mesa pronta (" .. #tbl.seats .. " assentos)")
