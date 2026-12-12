@@ -1,0 +1,22 @@
+local t = require("t"); local handshake = require("cacheta.net.handshake")
+
+t.test("same_version_is_ok_other_versions_are_not", function()
+  t.eq(handshake.judge(handshake.hello()), "ok")
+  local h = handshake.hello(); h.proto = h.proto + 1; t.eq(handshake.judge(h), "version")
+  h = handshake.hello(); h.mod = "0.0.1"; t.eq(handshake.judge(h), "version")
+  t.eq(handshake.judge({ t = "hello" }), "version")
+end)
+
+t.test("welcome_carries_the_rules", function()
+  local w = handshake.welcome({ players = 2 })
+  t.eq(w.t, "welcome"); t.eq(w.cacheta, true); t.eq(w.rules, { players = 2 }); t.eq(handshake.judge(w), "ok")
+end)
+
+t.test("roster_blocks_missing_and_other_versions", function()
+  local r = handshake.Roster.new()
+  r:heard("A", handshake.hello())
+  local old = handshake.hello(); old.mod = "2.0.0"; r:heard("B", old)
+  t.eq(r:blockers({ "A", "B", "C" }), { "B", "C" })
+  t.eq(r:status("A"), "ok"); t.eq(r:status("B"), "version"); t.eq(r:status("C"), "missing")
+  r:forget("A"); t.eq(r:status("A"), "missing")
+end)
