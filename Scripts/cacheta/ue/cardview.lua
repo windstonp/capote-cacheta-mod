@@ -8,6 +8,7 @@
   Xf = { loc = {X,Y,Z}, rot = {Pitch,Yaw,Roll} }
 ]]
 local cards = require("cacheta.cards")
+local rotpath = require("cacheta.rotpath")
 local gamerefs = require("cacheta.ue.gamerefs")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
@@ -117,7 +118,8 @@ local function detach(a)
   end
 end
 
--- Anima posição, rotação (slerp) e escala até target, no relógio único (cacheta.ue.clock).
+-- Anima posição, rotação e escala até target, no relógio único (cacheta.ue.clock).
+-- A rotação segue o cacheta.rotpath: a face de uma carta escondida não passa pela vista de ninguém.
 -- O PlayMoveAnimation do jogo só move a posição.
 local function stopTween(id)
   local h = tweens[id]
@@ -136,6 +138,7 @@ local function animate(id, a, target, toScale, seconds, relative, done)
   local fromLoc = relative and v3(root.RelativeLocation) or v3(a:K2_GetActorLocation())
   local fromRot = relative and r3(root.RelativeRotation) or r3(a:K2_GetActorRotation())
   local fromScale = v3(a:GetActorScale3D())
+  local turn = rotpath.new(fromRot, target.rot)
   local t0 = nil
   local h
   h = clock.every(function(now)
@@ -144,7 +147,7 @@ local function animate(id, a, target, toScale, seconds, relative, done)
     t0 = t0 or now
     local u = math.min(1, (now - t0) / seconds)
     local e = u * u * (3 - 2 * u)
-    local loc, rot = km():VLerp(fromLoc, target.loc, e), km():RLerp(fromRot, target.rot, e, true)
+    local loc, rot = km():VLerp(fromLoc, target.loc, e), turn(e)
     if relative then
       root:K2_SetRelativeLocationAndRotation(loc, rot, false, {}, false)
     else
