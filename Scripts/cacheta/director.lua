@@ -136,9 +136,9 @@ function Director:doDiscard(seat, cardId)
   return true
 end
 
-function Director:doBater(seat)
+function Director:doBater(seat, discardId)
   local r = self.match.round
-  local res, err = r:bater(seat)
+  local res, err = r:bater(seat, discardId)
   if not res then return nil, err end
   self.busy = true
   local secs = 0
@@ -219,6 +219,11 @@ end
 function Director:humanDiscard(cardId)
   local ok, err = self:check()
   if not ok then return nil, err end
+  -- batida automática: com as 10 fechadas bate de 10; se as 9 que ficam fecham, bate com esta carta
+  local r = self.match.round
+  local b = r:canBater(self.humanSeat)
+  if b and b.ten then return self:doBater(self.humanSeat) end
+  if b and r:closesWithout(self.humanSeat, cardId) then return self:doBater(self.humanSeat, cardId) end
   ok, err = self:doDiscard(self.humanSeat, cardId)
   if ok then
     self:humanTurn({ phase = "wait" })

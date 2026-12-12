@@ -97,10 +97,26 @@ function Round:canBater(seat)
   return melds.findBatida(self.hands[seat], self.coringaRank, self.fromLixo and self.fromLixo.id)
 end
 
-function Round:bater(seat)
+-- A batida que descarta esta carta: as outras 9 fecham em jogos (a do lixo não pode sair).
+function Round:closesWithout(seat, cardId)
+  if seat ~= self.turn or self.phase ~= "discard" then return nil end
+  if self.fromLixo and self.fromLixo.id == cardId then return nil end
+  local rest, card = {}, nil
+  for _, c in ipairs(self.hands[seat]) do
+    if c.id == cardId then card = c else rest[#rest + 1] = c end
+  end
+  if not card then return nil end
+  local b = melds.findBatida(rest, self.coringaRank)
+  if not (b and b.ten) then return nil end
+  return { melds = b.melds, discard = card, ten = false }
+end
+
+-- discardId: bate descartando esta carta; sem ele, a melhor batida (a de 10, se houver).
+function Round:bater(seat, discardId)
   if seat ~= self.turn then return nil, "not_your_turn" end
   if self.phase ~= "discard" then return nil, "wrong_phase" end
-  local b = self:canBater(seat)
+  local b
+  if discardId then b = self:closesWithout(seat, discardId) else b = self:canBater(seat) end
   if not b then return nil, "not_a_batida" end
   if b.discard then
     local i = indexOf(self.hands[seat], b.discard.id)

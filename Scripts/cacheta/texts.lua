@@ -9,7 +9,7 @@ function texts.lives(n) return n == 1 and "1 vida" or (n .. " vidas") end
 function texts.seatOut() return "saiu da mesa" end
 function texts.yourDraw() return "Sua vez: compre do monte ou do lixo" end
 function texts.yourDiscard(canBater)
-  if canBater then return "Sua vez: descarte uma carta ou aperte B para bater" end
+  if canBater then return "Sua vez: dá para bater! Descarte a carta que sobra" end
   return "Sua vez: descarte uma carta"
 end
 function texts.cantDiscardLixo() return "Essa carta veio do lixo: descarte outra" end
@@ -33,9 +33,7 @@ local HINTS = {
 function texts.hint(turn)
   local parts = HINTS[turn.phase]
   if not parts then return nil end
-  local list = { table.unpack(parts) }
-  if turn.phase == "discard" and turn.canBater then list[#list + 1] = "B: bater" end
-  return table.concat(list, config.HINT_SEP)
+  return table.concat(parts, config.HINT_SEP)
 end
 
 -- Menu de pausa: onde diria "tutorial" diz "partida" (trocas em ordem, literais).

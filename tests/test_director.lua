@@ -184,3 +184,46 @@ t.test("elimination_notice_names_the_player", function()
   for _, c in ipairs(view.calls) do if c.name == "status" and c.args[1] == "Zé saiu da mesa" then saw = true end end
   t.ok(saw, "aviso de eliminação")
 end)
+
+-- Batida automática: o descarte que deixa a mão fechada bate, sem apertar B.
+local function discardTurn()
+  local d, view, sch, m = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  t.ok(d:humanDraw("monte")); sch.pump()
+  local r = m.round
+  r.fromLixo = nil; r.coringaRank = 6 -- nenhum 6 nas mãos abaixo
+  return d, view, sch, m, r
+end
+t.test("discarding_the_card_that_closes_the_hand_bates", function()
+  local d, view, sch, m, r = discardTurn()
+  r.hands[1] = batidaHand()
+  t.ok(d:humanDiscard(1010)); sch.pump()
+  t.eq(r.result.seat, 1)
+  t.eq(r.result.discard.id, 1010)
+  t.eq(r.result.ten, false)
+  t.eq(m.lives[1], 5); t.ok(m.lives[2] < 5)
+end)
+t.test("discarding_a_card_that_leaves_the_hand_open_just_discards", function()
+  local d, view, sch, m, r = discardTurn()
+  r.hands[1] = batidaHand()
+  t.ok(d:humanDiscard(1001))
+  t.eq(r.result, nil)
+  t.eq(r.lixo[#r.lixo].id, 1001)
+end)
+t.test("discarding_with_all_ten_closed_bates_with_ten", function()
+  local d, view, sch, m, r = discardTurn()
+  r.hands[1] = { C(1001, 1, "S"), C(1002, 2, "S"), C(1003, 3, "S"), C(1004, 4, "H"), C(1005, 4, "D"),
+                 C(1006, 4, "C"), C(1007, 7, "C"), C(1008, 8, "C"), C(1009, 9, "C"), C(1010, 10, "C") }
+  t.ok(d:humanDiscard(1003)); sch.pump()
+  t.eq(r.result.seat, 1)
+  t.eq(r.result.ten, true)
+  t.eq(r.result.discard, nil)
+end)
+t.test("lixo_card_is_still_refused_when_the_rest_would_close", function()
+  local d, view, sch, m, r = discardTurn()
+  r.hands[1] = batidaHand()
+  r.fromLixo = r.hands[1][10]
+  local ok, err = d:humanDiscard(1010)
+  t.eq({ ok, err }, { nil, "cannot_discard_lixo_card" })
+  t.eq(r.result, nil)
+end)
