@@ -19,16 +19,29 @@ local function tapKey(ue, pc, k)
   pc.down[k] = nil; fakeue.advance(ue, 0.1)
 end
 
-t.test("space_toggles_look_and_cursor_follows_it", function()
+-- Como no Truco: o Espaço só levanta a mão; o mouse continua girando a câmera (pedido do usuário).
+t.test("space_raises_the_hand_and_the_camera_stays_free", function()
   local ue, _, wbl = inMatch()
   local pc = FindFirstOf("CapoteTrucoGameMode").pc
-  -- sem olhar a mão, o mouse gira a câmera (modo Game, sem cursor)
   t.eq(wbl.modes, { "GameOnly" }); t.eq(pc.bShowMouseCursor, false)
   tapKey(ue, pc, "SpaceBar")
-  t.eq(pc.Pawn.looks, { true }); t.eq(pc.bShowMouseCursor, true)
+  t.eq(pc.Pawn.looks, { true })
+  t.eq(pc.bShowMouseCursor, false); t.eq(pc.ignoreLook, 0); t.eq(wbl.modes, { "GameOnly" })
   tapKey(ue, pc, "SpaceBar")
   t.eq(pc.Pawn.looks, { true, false })
-  t.eq(wbl.modes, { "GameOnly", "GameAndUI", "GameOnly" }); t.eq(pc.bShowMouseCursor, false)
+end)
+
+-- Segurar Alt mostra o cursor e para a câmera (para clicar e arrastar cartas); soltar devolve.
+t.test("alt_shows_the_cursor_and_holds_the_camera_until_released", function()
+  local ue, _, wbl = inMatch()
+  local pc = FindFirstOf("CapoteTrucoGameMode").pc
+  pc.down.LeftAlt = true; fakeue.advance(ue, 0.1)
+  t.eq(pc.bShowMouseCursor, true); t.eq(pc.ignoreLook, 1)
+  fakeue.advance(ue, 0.3)
+  t.eq(wbl.modes, { "GameOnly", "GameAndUI" }) -- uma vez, não a cada quadro
+  pc.down.LeftAlt = nil; fakeue.advance(ue, 0.1)
+  t.eq(pc.bShowMouseCursor, false); t.eq(pc.ignoreLook, 0)
+  t.eq(wbl.modes, { "GameOnly", "GameAndUI", "GameOnly" })
 end)
 
 t.test("space_after_pause_still_toggles_look", function()
@@ -40,13 +53,12 @@ t.test("space_after_pause_still_toggles_look", function()
   setPaused(false); fakeue.advance(ue, 0.2)
   tapKey(ue, pc, "SpaceBar")
   t.eq(pc.Pawn.looks, { true })
-  t.eq(wbl.modes[#wbl.modes], "GameAndUI"); t.eq(pc.bShowMouseCursor, true)
 end)
 
 t.test("input_mode_comes_back_after_pause_closes", function()
   local ue, _, wbl, _, setPaused = inMatch()
   local pc = FindFirstOf("CapoteTrucoGameMode").pc
-  tapKey(ue, pc, "SpaceBar")
+  pc.down.LeftAlt = true; fakeue.advance(ue, 0.1)
   setPaused(true); fakeue.advance(ue, 0.5)
   setPaused(false); fakeue.advance(ue, 0.5)
   -- o menu de pausa pode deixar o modo Game ao fechar: a partida pede o modo de novo, uma vez
@@ -71,20 +83,20 @@ t.test("stopping_the_match_lowers_the_hand", function()
   t.eq(pc.Pawn.looks, { true, false }); t.eq(pc.bShowMouseCursor, false)
 end)
 
-t.test("camera_holds_still_while_the_hand_is_up", function()
+t.test("camera_holds_still_only_while_alt_is_held", function()
   -- com o cursor na tela, apertar o botão para arrastar uma carta não pode girar a câmera
   local ue, input, _, _, setPaused = inMatch()
   local pc = FindFirstOf("CapoteTrucoGameMode").pc
-  t.eq(pc.ignoreLook, 0)
   tapKey(ue, pc, "SpaceBar")
+  t.eq(pc.ignoreLook, 0)
+  pc.down.LeftAlt = true; fakeue.advance(ue, 0.1)
   t.eq(pc.ignoreLook, 1)
   setPaused(true); fakeue.advance(ue, 0.5)
   setPaused(false); fakeue.advance(ue, 0.5)
   t.eq(pc.ignoreLook, 1) -- reaplicar o modo depois da pausa não empilha
-  tapKey(ue, pc, "SpaceBar")
+  pc.down.LeftAlt = nil; fakeue.advance(ue, 0.1)
   t.eq(pc.ignoreLook, 0)
-  tapKey(ue, pc, "SpaceBar")
-  require("cacheta.ue.look").reset()
+  pc.down.LeftAlt = true; fakeue.advance(ue, 0.1)
   input.setCursor(false)
   t.eq(pc.ignoreLook, 0) -- o fim da partida devolve o olhar
 end)
@@ -109,7 +121,6 @@ local function rigged()
   gm.pc.GetMousePosition = function(_, m) m.LocationX, m.LocationY = mouse.X, 0; return true end
   input.install(c)
   input.setCursor(true)
-  require("cacheta.ue.look").set(true) -- com a mão levantada o mouse é cursor
   input.targetAt = function(x) return x > 0 and { kind = "card", card = { id = x } } or nil end
   local function tap(...)
     for _, k in ipairs({ ... }) do down[k] = true end
@@ -135,6 +146,7 @@ end)
 
 t.test("mouse_release_on_other_card_drags_else_clicks", function()
   local ue, calls, down, mouse = rigged()
+  down.LeftAlt = true; fakeue.advance(ue, 0.1) -- o cursor só com Alt
   mouse.X = 1; down.LeftMouseButton = true; fakeue.advance(ue, 0.1)
   mouse.X = 3; down.LeftMouseButton = nil; fakeue.advance(ue, 0.1)
   mouse.X = 2; down.LeftMouseButton = true; fakeue.advance(ue, 0.1)
@@ -142,4 +154,19 @@ t.test("mouse_release_on_other_card_drags_else_clicks", function()
   mouse.X = 0; down.LeftMouseButton = true; fakeue.advance(ue, 0.1)
   down.LeftMouseButton = nil; fakeue.advance(ue, 0.1)
   t.eq(calls, { "drag:1>3", "click:2", "click:nil" })
+end)
+
+-- Sem Alt o mouse gira a câmera e o clique esquerdo confirma, como o E.
+t.test("left_click_without_cursor_confirms", function()
+  local _, calls, _, _, tap = rigged()
+  tap("LeftMouseButton")
+  t.eq(calls, { "confirm" })
+end)
+
+t.test("right_alt_also_shows_the_cursor", function()
+  local ue, calls, down, mouse = rigged()
+  down.RightAlt = true; fakeue.advance(ue, 0.1)
+  mouse.X = 2; down.LeftMouseButton = true; fakeue.advance(ue, 0.1)
+  down.LeftMouseButton = nil; fakeue.advance(ue, 0.1)
+  t.eq(calls, { "click:2" })
 end)

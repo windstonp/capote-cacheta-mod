@@ -55,7 +55,8 @@ outro modo durante testes.
 - Ganchos de `TrucoSelectNextCard` etc. não disparam com teclas reais (C++).
 - **Decisão:** `input = "keys"`, com A/D, E, Espaço, B e LeftShift; setas como alternativa de A/D. Sem controle
   (gamepad) nesta fase. `mouse = "whileLooking"`: o mouse gira a câmera e vira cursor com a mão levantada
-  (confirmar na Tarefa 5).
+  (confirmar na Tarefa 5). Depois da entrega virou `whileAlt` a pedido do usuário: o Espaço não prende mais
+  a câmera; o clique esquerdo confirma como o E, e segurar Alt mostra o cursor e para a câmera.
 - **Consequência para os textos:** as dicas passam a dizer `A/D`, `E` e `Shift + A/D` (o spec dizia setas e
   Enter, que não são as teclas do jogo).
 
@@ -138,7 +139,7 @@ outro modo durante testes.
 | hand | `card_socket_l`, centro -9°, passo 27°, maxSpread 81°, lift -1,5 no Y |
 | card | scale 0,298, faceFix (0,0,0) |
 | input / keys | `keys`: A, D, E, SpaceBar, B, LeftShift, Escape (+ setas) |
-| mouse | `whileLooking` |
+| mouse | `whileAlt` (era `whileLooking`) |
 | trucoContext / swallow / bubbles | remove / E A D SpaceBar LeftShift H / `none` |
 | hud | `own`: W_TutorialEntry_C + plaquinhas 3D |
 | pause | Board, troca do spec + textos do Truco trocados |

@@ -14,7 +14,8 @@ t.test("gamerefs_has_every_decision", function()
   for _, k in ipairs({ "left", "right", "confirm", "look", "bater", "shift", "pause" }) do
     t.ok(type(g.keys[k]) == "string", "keys." .. k)
   end
-  t.ok(oneOf(g.mouse, { "always", "whileLooking" }), "mouse")
+  t.ok(oneOf(g.mouse, { "always", "whileAlt" }), "mouse")
+  t.eq(g.keys.cursor, "LeftAlt"); t.eq(g.keyAliases.cursor, "RightAlt")
   t.ok(type(g.trucoContext.path) == "string" and type(g.trucoContext.remove) == "boolean", "trucoContext")
   t.ok(type(g.swallow) == "table" and #g.swallow > 0, "swallow")
   t.ok(oneOf(g.bubbles, { "none", "hideOnBeginPlay" }), "bubbles")

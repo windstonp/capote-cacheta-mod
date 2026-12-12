@@ -62,11 +62,13 @@ g.card = { scale = 0.298, faceFix = { Pitch = 0, Yaw = 0, Roll = 0 } }
 g.input = "keys"
 g.keys = {
   left = "A", right = "D", confirm = "E", look = "SpaceBar", bater = "B", shift = "LeftShift", pause = "Escape",
+  cursor = "LeftAlt",
 }
--- Setas também funcionam (não estão mapeadas no jogo).
-g.keyAliases = { left = "Left", right = "Right" }
--- O mouse gira a câmera como no Truco; com a mão levantada, vira cursor para clicar e arrastar cartas.
-g.mouse = "whileLooking"
+-- Setas também funcionam (não estão mapeadas no jogo); o Alt da direita também mostra o cursor.
+g.keyAliases = { left = "Left", right = "Right", cursor = "RightAlt" }
+-- O mouse gira a câmera como no Truco (o clique esquerdo confirma, como o E), também com a mão
+-- levantada; segurando Alt ele vira cursor e a câmera para, para clicar e arrastar cartas.
+g.mouse = "whileAlt"
 
 -- Q5: teclas do jogo que a Cacheta usa ou que mostrariam outro modo, engolidas por um contexto de
 -- entrada criado pelo mod (prioridade alta). O E deixa de avançar o tutorial (não surgem balões).

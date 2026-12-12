@@ -1,8 +1,9 @@
 --[[
   Entrada: as teclas do jogo (gamerefs.keys: A/D, E, B, Shift, Espaço) e o mouse, lidos do
   PlayerController a cada quadro no relógio (game thread). O F10 é do jogo (a TV do bar).
-  O Espaço levanta a mão (look). Com gamerefs.mouse = "whileLooking", o mouse gira a câmera como no
-  Truco e só vira cursor (para clicar e arrastar cartas) com a mão levantada.
+  O Espaço levanta a mão (look) sem prender a câmera. Com gamerefs.mouse = "whileAlt", o mouse gira
+  a câmera como no Truco e o clique esquerdo confirma (como o E); segurando Alt ele vira cursor
+  (para clicar e arrastar cartas) e a câmera para.
   RegisterKeyBind roda o callback numa thread do UE4SS: Lua fora da game thread
   no mesmo estado é o que corrompeu o registro na Tarefa 10, então não é usado.
   A carta clicada é escolhida pela tela: os 4 cantos de cada carta clicável são projetados e o
@@ -26,7 +27,7 @@ local CORNERS = {
 
 local state = {
   c = nil, candidates = function() return {} end, blocked = function() return false end, installed = false,
-  cursor = false, wasBlocked = false, lookFrozen = false,
+  cursor = false, wasBlocked = false, lookFrozen = false, alt = false,
 }
 
 local function valid(o) return o ~= nil and o:IsValid() end
@@ -89,9 +90,9 @@ local function onMouseRelease(pc)
   end
 end
 
--- O cursor aparece se a partida quer cursor (setCursor) e o modo do mouse deixa.
+-- O cursor aparece se a partida quer cursor (setCursor) e o modo do mouse deixa (Alt segurado).
 local function cursorWanted()
-  return state.cursor and (gamerefs.mouse == "always" or look.isOn())
+  return state.cursor and (gamerefs.mouse == "always" or state.alt)
 end
 
 -- Com o cursor na tela a câmera fica parada: no modo GameAndUI o viewport captura o mouse enquanto
@@ -132,9 +133,15 @@ local KEYS = {
   { name = gamerefs.keyAliases.right, fire = side("right") },
   { name = K.confirm, fire = function() state.c:press("confirm") end },
   { name = K.bater, fire = function() state.c:press("bater") end },
-  { name = K.look, fire = function() look.toggle(); applyCursor() end },
+  { name = K.look, fire = function() look.toggle() end },
 }
 local MOUSE = { KeyName = FName("LeftMouseButton") }
+local ALTS = { K.cursor, gamerefs.keyAliases.cursor }
+
+local function altDown(pc)
+  state.altKeys = state.altKeys or { { KeyName = FName(ALTS[1]) }, { KeyName = FName(ALTS[2]) } }
+  return pc:IsInputKeyDown(state.altKeys[1]) or pc:IsInputKeyDown(state.altKeys[2])
+end
 
 local function poll()
   local c = state.c
@@ -145,6 +152,12 @@ local function poll()
   -- o menu de pausa pode deixar o modo Game ao fechar (e aí o 1º clique captura o mouse)
   if state.wasBlocked and not blocked and state.cursor then applyCursor() end
   state.wasBlocked = blocked
+  -- Alt mostra o cursor enquanto está segurado; com a pausa aberta só anota (a volta reaplica)
+  local alt = altDown(pc) and true or false
+  if alt ~= state.alt then
+    state.alt = alt
+    if not blocked then applyCursor() end
+  end
   state.shiftKey = state.shiftKey or { KeyName = FName(K.shift) }
   for _, k in ipairs(KEYS) do
     k.key = k.key or { KeyName = FName(k.name) }
@@ -154,13 +167,19 @@ local function poll()
       if not ok then log("erro: input " .. k.name .. ": " .. tostring(err)) end
     end
   end
-  -- sem cursor (mão abaixada) o mouse só gira a câmera
-  local down = cursorWanted() and pc:IsInputKeyDown(MOUSE)
-  if state.presses:update("LeftMouseButton", down, down and pc:WasInputKeyJustPressed(MOUSE)) and not blocked then
-    state.mouseHeld = true
-    local ok, err = pcall(onMousePress, pc)
+  -- sem cursor o mouse gira a câmera e o clique confirma; com cursor, clica ou arrasta a carta
+  local mdown = pc:IsInputKeyDown(MOUSE)
+  if state.presses:update("LeftMouseButton", mdown, mdown and pc:WasInputKeyJustPressed(MOUSE)) and not blocked then
+    local ok, err
+    if cursorWanted() then
+      state.mouseHeld = true
+      ok, err = pcall(onMousePress, pc)
+    else
+      ok, err = pcall(function() state.c:press("confirm") end)
+    end
     if not ok then log("erro: input clique: " .. tostring(err)) end
   end
+  local down = mdown and cursorWanted()
   if state.mouseHeld and not down then
     state.mouseHeld = false
     if not blocked then
