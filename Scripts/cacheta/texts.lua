@@ -26,6 +26,24 @@ function texts.withCoringa(text, rank) return text .. "  ·  Coringa: " .. cards
 -- Título do painel de manilhas do jogo, que mostra as 4 cartas do coringa.
 function texts.coringaTitle() return "Coringas" end
 
+-- Online (fase 3): a sala e a partida.
+local ROOM_SETTINGS = {
+  variant = "Variante", players = "Jogadores", turnSeconds = "Tempo de jogada",
+  spectators = "Permitir espectadores", seeCards = "Espectadores veem as cartas",
+}
+function texts.modeName() return "Cacheta" end
+function texts.roomSetting(id) return ROOM_SETTINGS[id] end
+function texts.variantOriginal() return "Original" end
+function texts.roomNamePrefix() return "Cacheta · " end
+function texts.teamName() return "Mesa" end
+function texts.noMod() return "sem o mod" end
+function texts.otherVersion() return "mod de outra versão" end
+function texts.needMod() return "Todos na sala precisam do mod da Cacheta" end
+function texts.timeUp() return "Tempo esgotado: o bot jogou por você" end
+function texts.leftSeat(name) return name .. " saiu; um bot assumiu o lugar" end
+function texts.watchNextRound() return "Você assiste a partir da próxima rodada" end
+function texts.withSeconds(text, s) return text .. config.HINT_SEP .. s .. " s" end
+
 -- Linha de dicas: as teclas do jogo (A/D escolhem, E confirma, Espaço levanta a mão).
 local HINTS = {
   draw = { "A/D: escolher", "E: comprar", "Espaço: ver a mão" },
