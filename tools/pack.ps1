@@ -1,0 +1,41 @@
+# Empacota o mod para outro PC: dist/Cacheta-mod.zip, para extrair na pasta Win64 do jogo.
+# Leva o UE4SS deste PC (dwmapi.dll, UE4SS.dll e o .ini), um mods.txt só com a Cacheta e o mod
+# (Scripts e assets). Uso: powershell -NoProfile -File tools/pack.ps1
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$mod = Split-Path -Parent $PSScriptRoot                     # ...\Win64\ue4ss\Mods\Cacheta
+$ue4ss = Split-Path -Parent (Split-Path -Parent $mod)       # ...\Win64\ue4ss
+$win64 = Split-Path -Parent $ue4ss                          # ...\Win64
+$dist = Join-Path $mod 'dist'
+$zipPath = Join-Path $dist 'Cacheta-mod.zip'
+
+New-Item -ItemType Directory -Force $dist | Out-Null
+if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+
+$zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    function Add-File([string]$path, [string]$entry) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $entry) | Out-Null
+    }
+    Add-File (Join-Path $win64 'dwmapi.dll') 'dwmapi.dll'
+    Add-File (Join-Path $ue4ss 'UE4SS.dll') 'ue4ss/UE4SS.dll'
+    Add-File (Join-Path $ue4ss 'UE4SS-settings.ini') 'ue4ss/UE4SS-settings.ini'
+
+    $e = $zip.CreateEntry('ue4ss/Mods/mods.txt')
+    $w = New-Object System.IO.StreamWriter($e.Open(), (New-Object System.Text.UTF8Encoding($false)))
+    $w.Write("Cacheta : 1`r`n")
+    $w.Close()
+
+    foreach ($dir in 'Scripts', 'assets') {
+        $root = Join-Path $mod $dir
+        Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($mod.Length + 1).Replace('\', '/')
+            Add-File $_.FullName ('ue4ss/Mods/Cacheta/' + $rel)
+        }
+    }
+} finally {
+    $zip.Dispose()
+}
+Write-Output "pacote: $zipPath"
