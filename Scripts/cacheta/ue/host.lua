@@ -50,6 +50,11 @@ local function worldName(gm)
   return valid(w) and w:GetFullName() or ""
 end
 
+-- O game mode é o da mesa do bar (a viagem pode parar em outro mapa, como o menu).
+local function atTableMap(gm)
+  return valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true) ~= nil
+end
+
 local function xf(loc, rot)
   return { loc = { X = loc.X, Y = loc.Y, Z = loc.Z }, rot = { Pitch = rot.Pitch, Yaw = rot.Yaw, Roll = rot.Roll } }
 end
@@ -180,18 +185,6 @@ end
 -- release() devolve o passo, e o tutorial de verdade continua igual.
 local lock = { data = nil, step = nil, type = nil, input = nil }
 
-local function lockTutorial()
-  if lock.step then return end
-  local ref = gamerefs.tutorial
-  local data = StaticFindObject(ref.data)
-  if not valid(data) then return end
-  local step = data[ref.script].Steps[1]
-  lock.data, lock.step, lock.type, lock.input = data, step, step.StepType, step.InputID
-  step.StepType = ref.lockStepType
-  step.InputID = FName(ref.lockInputId)
-  log("host: tutorial do Truco travado no primeiro passo")
-end
-
 local function unlockTutorial()
   local step, data = lock.step, lock.data
   if not step then return end
@@ -199,6 +192,23 @@ local function unlockTutorial()
   if not valid(data) then return end -- o mapa já saiu e levou o roteiro travado
   step.StepType = lock.type
   step.InputID = lock.input
+end
+
+-- Trava o roteiro que o jogo tem agora: se ele recarregou o roteiro depois da trava, a trava velha
+-- é devolvida e o roteiro novo é travado.
+local function lockTutorial()
+  local ref = gamerefs.tutorial
+  local data = StaticFindObject(ref.data)
+  if not valid(data) then return end
+  local step = data[ref.script].Steps[1]
+  if lock.step then
+    if step.StepType == ref.lockStepType then return end
+    unlockTutorial()
+  end
+  lock.data, lock.step, lock.type, lock.input = data, step, step.StepType, step.InputID
+  step.StepType = ref.lockStepType
+  step.InputID = FName(ref.lockInputId)
+  log("host: tutorial do Truco travado no primeiro passo")
 end
 
 -- Saída (gamerefs.leave = "loadmap", spike-fase2 Q12): o gancho de antes da troca de mapa para a
@@ -210,7 +220,8 @@ local function installHooks()
   if hooked then return end
   hooked = true
   RegisterLoadMapPostHook(function()
-    if state.entering then
+    -- só o mapa da mesa: se a viagem parar em outro (o menu), a tela fica livre
+    if state.entering and atTableMap(FindFirstOf("CapoteTrucoGameMode")) then
       local ok, err = pcall(curtainUp)
       if not ok then log("erro: host: cortina: " .. tostring(err)) end
       ok, err = pcall(lockTutorial)
@@ -366,7 +377,8 @@ function host.enter(onReady, onFail)
     local ok, res = pcall(poll, now)
     if ok then return res end
     state.entering = false
-    pcall(curtainDown)
+    local okRelease, errRelease = pcall(host.release) -- devolve teclas, tutorial e cortina
+    if not okRelease then log("erro: host: devolver: " .. tostring(errRelease)) end
     log("erro: host: " .. tostring(res))
     if onFail then pcall(onFail, tostring(res)) end
     return true
@@ -377,10 +389,10 @@ function host.enter(onReady, onFail)
     nextPoll = now + POLL_MS / 1000
     ticks = ticks + 1
     local gm = FindFirstOf("CapoteTrucoGameMode")
-    local atTableMap = valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true)
+    local atTable = atTableMap(gm)
     -- reserva, se o gancho do mapa não travou; só no mapa da mesa (antes, a viagem recarrega o roteiro)
-    if atTableMap then lockTutorial() end
-    if atTableMap and allSeated(gm) and tutorialFrozen() then
+    if atTable then lockTutorial() end
+    if atTable and allSeated(gm) and tutorialFrozen() then
       readyTicks = readyTicks + 1
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
@@ -399,7 +411,7 @@ function host.enter(onReady, onFail)
       end
     elseif ticks >= TIMEOUT_TICKS then
       state.entering = false
-      curtainDown()
+      host.release()
       log("erro: host: a mesa não ficou pronta em 60 s")
       if onFail then pcall(onFail, "timeout") end
       return true

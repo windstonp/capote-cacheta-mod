@@ -20,6 +20,7 @@ local presses = require("cacheta.presses")
 local baseLog = require("cacheta.ue.log")
 local gamerefs = require("cacheta.ue.gamerefs")
 local logpath = require("cacheta.logpath")
+local betejack = require("cacheta.ue.betejack")
 
 local menu = {}
 
@@ -46,7 +47,7 @@ local TEXT = {
 local TILE_PNG = (logpath.modDir(debug.getinfo(1, "S").source) or ".") .. "/assets/cacheta_tile.png"
 local TILE_IMAGE = "/Game/0_Game/UI/Rive/Tiles/Clips/T_ModeRest_Capote.T_ModeRest_Capote"
 local BETEJACK_MODE = 3     -- valor de ModePicker.Mode para o 21 da Bete
-local BETEJACK_TITLE = "21 da Bete"
+local BETEJACK_TITLE = betejack.TITLE
 local TILES = { "tTruco", "tCapote", "tSinuca", "tBetejack", "tTantoFaz", "tCustom", "tAny", "tRooms" }
 
 local state = {
@@ -56,6 +57,7 @@ local state = {
     image = nil,
     menuImageSet = false,
     pc = nil,             -- PlayerController do menu (lido uma vez por mapa)
+    fe = nil,             -- CapoteRiveFrontend da última leitura do menu
     -- durante o seletor aberto
     pickerWasOpen = false,
     draft = nil,          -- nil (nada mudou), "cacheta", "tBetejack" ou outro bloco/modo
@@ -276,6 +278,7 @@ end
 local function tick()
     local fe = FindFirstOf("CapoteRiveFrontend")
     if not valid(fe) then return end
+    state.fe = fe
     local mp = fe.PickerVM
     local menu = fe.MenuVM
     if not valid(mp) or not valid(menu) then return end
@@ -307,17 +310,16 @@ local function tick()
     end
 
     applyMainMenu(menu)
+end
 
-    -- JOGAR: o jogo abre a tela do 21 (offline). Com a Cacheta escolhida ela fica invisível,
-    -- e o mod fecha a tela e inicia a Cacheta.
-    local bj = fe.BjStartScreen
-    if valid(bj) then
-        if bj:GetRenderOpacity() ~= 0.0 then bj:SetRenderOpacity(0.0) end
-        if bj:GetVisibility() ~= 1 then -- 1 = Collapsed
-            fe:SetScreen(0)
-            startCacheta(fe)
-        end
-    end
+-- JOGAR: o jogo abre a tela do 21 (offline). Com a Cacheta escolhida ela fica invisível, e o mod
+-- fecha a tela e inicia a Cacheta; o cartão que o jogo redesenha com o 21 volta a ser o da Cacheta.
+-- A cada quadro, no frontend da última leitura do menu.
+local function guardPlay()
+    if not state.selected or state.pickerWasOpen then return end
+    local fe = state.fe
+    if not valid(fe) then return end
+    betejack.frame(fe, startCacheta, applyMainMenu)
 end
 
 -- Enter confirma o seletor pelo teclado; só observa a tecla. Lido a cada quadro, só com o seletor
@@ -345,6 +347,8 @@ function menu.install(opts)
     clock.every(function(now)
         local ok, err = pcall(pollEnter)
         if not ok then log("erro: Enter: " .. tostring(err)) end
+        ok, err = pcall(guardPlay)
+        if not ok then log("erro: JOGAR: " .. tostring(err)) end
         if now >= nextTick then
             nextTick = now + TICK
             ok, err = pcall(tick)

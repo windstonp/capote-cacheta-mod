@@ -77,10 +77,13 @@ end
 local function step(self, delta)
   local phase = self.turn.phase
   if phase == "draw" then
-    -- só há duas pilhas: qualquer lado alterna (o lixo vazio não pode ser comprado)
-    if self.turn.lixo then
-      local onMonte = self.focus and self.focus.kind == "pile" and self.focus.pile == "monte"
-      self:setFocus({ kind = "pile", pile = onMonte and "lixo" or "monte" })
+    -- só há duas pilhas: qualquer lado alterna (o lixo vazio não pode ser comprado). Com o foco
+    -- fora delas (um clique numa carta ou fora), A/D voltam ao monte.
+    local f = self.focus
+    if not (f and f.kind == "pile") then
+      self:setFocus({ kind = "pile", pile = "monte" })
+    elseif self.turn.lixo then
+      self:setFocus({ kind = "pile", pile = f.pile == "monte" and "lixo" or "monte" })
     end
     return
   end

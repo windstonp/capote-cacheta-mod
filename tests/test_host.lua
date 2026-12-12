@@ -240,3 +240,91 @@ t.test("start_failure_leaves_cacheta_startable", function()
   t.eq(ready, true)
   t.eq(fails, 1)
 end)
+
+-- Entrada que falha (revisão final): o que a entrada mudou na memória do jogo volta, e a próxima
+-- entrada começa limpa.
+local DA = "/Game/0_Game/Truco/Data/DA_TrucoTutorial.DA_TrucoTutorial"
+
+t.test("entry_timeout_gives_the_tutorial_step_back", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  ue.first["TrucoTutorialSubsystem"] = fakeue.obj({ IsGameplayFrozen = function() return false end })
+  local host = require("cacheta.ue.host")
+  host.enter(function() end, function() end)
+  fakeue.loadMap(ue)
+  t.eq(ue.tutorialSteps[1].StepType, 7)
+  fakeue.advance(ue, 80)
+  t.eq(ue.tutorialSteps[1].StepType, 0)
+  t.eq(ue.tutorialSteps[1].InputID:ToString(), "None")
+end)
+
+local function failingCamera(gm)
+  gm.pc.SetViewTargetWithBlend = function() error("sem câmera") end
+end
+
+t.test("entry_error_after_keys_off_gives_the_keys_back", function()
+  local ue = fakeue.new()
+  local gm = fakeue.trucoTable(ue)
+  failingCamera(gm)
+  local host = require("cacheta.ue.host")
+  local failed
+  host.enter(function() end, function(r) failed = r end)
+  fakeue.loadMap(ue)
+  fakeue.advance(ue, 3)
+  t.ok(failed and failed:find("sem câmera"), tostring(failed))
+  local calls = FindFirstOf("EnhancedInputLocalPlayerSubsystem").calls
+  t.eq(calls[#calls - 1], "add IMC_Truco 100")
+  t.ok(calls[#calls]:find("^remove Cacheta_IMC_Swallow"), calls[#calls])
+  t.eq(ue.tutorialSteps[1].StepType, 0)
+  t.eq(ue.events, { "show", "hide" })
+end)
+
+t.test("next_entry_after_a_failure_starts_clean", function()
+  local ue = fakeue.new()
+  local gm = fakeue.trucoTable(ue)
+  local view = gm.pc.SetViewTargetWithBlend
+  failingCamera(gm)
+  local host = require("cacheta.ue.host")
+  host.enter(function() end, function() end)
+  fakeue.loadMap(ue)
+  fakeue.advance(ue, 3)
+  gm.pc.SetViewTargetWithBlend = view
+  local calls = FindFirstOf("EnhancedInputLocalPlayerSubsystem").calls
+  local before = #calls
+  local ready = false
+  host.enter(function() ready = true end)
+  fakeue.loadMap(ue)
+  fakeue.advance(ue, 3)
+  t.eq(ready, true)
+  t.eq(#calls, before + 2)
+  t.eq(calls[before + 1], "remove IMC_Truco")
+  t.ok(calls[before + 2]:find("^add Cacheta_IMC_Swallow"), calls[before + 2])
+  t.eq(ue.tutorialSteps[1].StepType, 7)
+end)
+
+t.test("tutorial_relocked_when_the_game_reloads_its_script", function()
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue)
+  local host = require("cacheta.ue.host")
+  host.enter(function() end)
+  fakeue.loadMap(ue)
+  -- o jogo recarrega o roteiro: um objeto novo, com o passo 1 original
+  local fresh = { { StepType = 0, InputID = FName("None") } }
+  ue.static[DA] = fakeue.obj({ PaulistaScript = { Steps = fresh } })
+  fakeue.advance(ue, 3)
+  t.eq(fresh[1].StepType, 7)
+  host.release()
+  t.eq(fresh[1].StepType, 0)
+  t.eq(ue.tutorialSteps[1].StepType, 0)
+end)
+
+t.test("map_load_away_from_the_table_during_entry_leaves_screen_and_tutorial", function()
+  -- a viagem voltou ao menu: nada de tela de carregamento por cima do menu nem roteiro travado
+  local ue = fakeue.new()
+  fakeue.trucoTable(ue, "World /Game/0_Game/Maps/MenuSet/MenuSet_Street.MenuSet_Street")
+  local host = require("cacheta.ue.host")
+  host.enter(function() end, function() end)
+  fakeue.loadMap(ue)
+  t.eq(ue.events, {})
+  t.eq(ue.tutorialSteps[1].StepType, 0)
+end)

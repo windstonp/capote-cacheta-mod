@@ -104,3 +104,12 @@ t.test("pick_prefers_first_on_overlap_and_handles_rotation", function()
   t.eq(controls.pick({ X = 1, Y = 1 }, { { quad = diamond, target = X } }), nil)
   t.eq(controls.pick({ X = 10, Y = 10 }, { { quad = reversed, target = X } }), X)
 end)
+
+-- Revisão final: no começo da rodada o lixo está vazio; um clique numa carta (ou fora delas) tirava
+-- o foco das pilhas e A/D/E não faziam mais nada. A/D voltam ao monte.
+t.test("draw_phase_arrows_go_back_to_monte_after_a_click_elsewhere", function()
+  local c, log = rig(); c:setTurn({ phase = "draw", lixo = false })
+  c:click(card(2)); c:press("right"); c:press("confirm")
+  c:click(nil); c:press("left"); c:press("confirm")
+  t.eq(log, { "focus:monte", "focus:2", "focus:monte", "draw:monte", "focus:nil", "focus:monte", "draw:monte" })
+end)
