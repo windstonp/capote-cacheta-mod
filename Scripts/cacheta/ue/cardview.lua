@@ -22,7 +22,15 @@ local QUERY_ONLY, ECC_VISIBILITY, ECR_BLOCK = 1, 0, 2
 local KEEP_WORLD, SNAP_TO_TARGET = 1, 2
 local RTS_WORLD = 0
 
+-- Aura da pilha em foco: uma placa com o indicador de carta vencedora do jogo, em amarelo, maior que a
+-- carta (a moldura fica em volta da pilha). O material só desenha do lado da face, por isso é uma placa
+-- de face para cima sob a pilha, e não um overlay nas cartas do monte (spike f3_plate2).
+local AURA_MATERIAL = "/Game/0_Game/Materials/M_WinningCardIndicator.M_WinningCardIndicator"
+local AURA_COLOR = { R = 10, G = 7.5, B = 0, A = 1 } -- o do jogo é laranja (7, 2,17, 0)
+local AURA_SIZE = 1.4
+
 local pool = {} -- card.id -> { actor, card, faceUp }
+local aura = { actor = nil }
 local tweens = {} -- card.id -> animação em curso no relógio (uma nova cancela a anterior)
 local state = { cls = nil }
 
@@ -80,14 +88,19 @@ local function world()
   return gm:GetWorld()
 end
 
-function cardview.actorOf(card)
-  local e = pool[card.id]
-  if e and valid(e.actor) then return e.actor end
+local function spawnCard()
   local a = world():SpawnActor(cardClass(), { X = 0, Y = 0, Z = -1000 }, { Pitch = 0, Yaw = 0, Roll = 0 })
   if not baseScale then
     local s = a:GetActorScale3D()
     baseScale = { X = s.X, Y = s.Y, Z = s.Z }
   end
+  return a
+end
+
+function cardview.actorOf(card)
+  local e = pool[card.id]
+  if e and valid(e.actor) then return e.actor end
+  local a = spawnCard()
   local mesh = a.CardMesh
   mesh:SetCustomPrimitiveDataFloat(0, cards.atlasIndex(card))
   mesh:SetCollisionEnabled(QUERY_ONLY)
@@ -223,7 +236,44 @@ function cardview.hold(card, mesh, socket, slotXf, faceUp, seconds)
 end
 
 -- Destrói só as cartas que o mod criou (as do jogo, no menu ou no 21, ficam).
+local function auraActor()
+  if valid(aura.actor) then return aura.actor end
+  local a = spawnCard()
+  local mat = StaticFindObject(AURA_MATERIAL)
+  if not valid(mat) then
+    local loaded = LoadAsset(AURA_MATERIAL)
+    mat = valid(loaded) and loaded or StaticFindObject(AURA_MATERIAL)
+  end
+  local mesh = a.CardMesh
+  mesh:SetCollisionEnabled(0)
+  local kml = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+  if valid(mat) and valid(kml) then
+    local mid = kml:CreateDynamicMaterialInstance(a, mat, FName("Cacheta_Aura"), 0)
+    mid:SetVectorParameterValue(FName("Color"), AURA_COLOR)
+    mesh:SetMaterial(0, mid)
+  else
+    log("aura: material não encontrado")
+  end
+  aura.actor = a
+  return a
+end
+
+-- Mostra a aura em parentXf ∘ localXf, de face para cima; parentXf = nil esconde.
+function cardview.aura(parentXf, localXf)
+  if not parentXf then
+    if valid(aura.actor) then aura.actor:SetActorHiddenInGame(true) end
+    return
+  end
+  local a = auraActor()
+  local target = cardview.compose(localXf, parentXf)
+  a:K2_SetActorLocationAndRotation(target.loc, target.rot, false, {}, false)
+  a:SetActorScale3D(scaled(AURA_SIZE))
+  a:SetActorHiddenInGame(false)
+end
+
 function cardview.destroyAll()
+  if valid(aura.actor) then aura.actor:K2_DestroyActor() end
+  aura.actor = nil
   for _, v in pairs(pool) do
     if valid(v.actor) then v.actor:K2_DestroyActor() end
   end

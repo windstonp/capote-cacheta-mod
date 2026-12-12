@@ -32,6 +32,8 @@ local View = {}
 View.__index = View
 
 local ZERO_ROT = { Pitch = 0, Yaw = 0, Roll = 0 }
+-- Aura da pilha em foco: logo abaixo da primeira carta (que fica a STACK da base).
+local AURA_POSE = { loc = { X = 0, Y = 0, Z = STACK - 0.05 }, rot = ZERO_ROT }
 
 local function noop() end
 
@@ -157,7 +159,16 @@ function View:focus(f)
   self.focused, self.focusedPile = card, pile
   if not self.round or self.dealing then return end
   if cardChanged then self:layoutHuman(FOCUS_MOVE) end
-  if pileChanged then self:layoutPileTops(FOCUS_MOVE) end
+  if pileChanged then
+    self:layoutPileTops(FOCUS_MOVE)
+    self:showAura()
+  end
+end
+
+-- A aura amarela fica na pilha em foco (a sua compra); sem pilha em foco, some.
+function View:showAura()
+  local pile = self.focusedPile
+  cardview.aura(pile and self.tbl[pile] or nil, AURA_POSE)
 end
 
 -- Leva uma carta da sua mão para a posição toIndex. Ignorado enquanto distribui.
@@ -188,6 +199,7 @@ function View:roundStarted(round, match)
   self.token = self.token + 1
   self.round = round
   self.focused, self.focusedPile = nil, nil
+  self:showAura()
   self.humanOrder = {}
   self.dealing = true
   -- a distribuição é uma a uma, em rodízio a partir de quem vem depois do carteador
@@ -288,6 +300,7 @@ end
 -- Abre os jogos de quem bateu na mesa (tbl.meldArea), uma fileira por jogo.
 function View:roundEnded(result, match)
   self.focused, self.focusedPile = nil, nil
+  self:showAura()
   if result.draw then return DRAWN_ROUND end
   local rows = #result.melds
   for j, meld in ipairs(result.melds) do

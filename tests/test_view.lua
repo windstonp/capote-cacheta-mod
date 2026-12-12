@@ -23,6 +23,7 @@ local function viewWith(humanSeat)
   package.loaded["cacheta.ue.cardview"] = {
     place = function(card, parent) events[#events + 1] = { kind = "place", id = card.id, parent = parent } end,
     hold = function(card) events[#events + 1] = { kind = "hold", id = card.id } end,
+    aura = function(parent) events[#events + 1] = { kind = "aura", parent = parent } end,
   }
   package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
   package.loaded["cacheta.ue.view"] = nil
@@ -41,14 +42,17 @@ t.test("round_start_places_at_most_24_cards_a_frame_and_each_once", function()
   local v, events, s = viewWith()
   local round = dealtRound()
   v:roundStarted(round)
-  local perFrame, now, seen = { #events }, 0, {}
+  local function places(from)
+    local n = 0
+    for i = from, #events do if events[i].kind == "place" then n = n + 1 end end
+    return n
+  end
+  local perFrame, now, seen = { places(1) }, 0, {}
   for _ = 1, 10 do
     local before = #events
     now = now + FRAME
     s:step(now)
-    local n = 0
-    for i = before + 1, #events do if events[i].kind == "place" then n = n + 1 end end
-    perFrame[#perFrame + 1] = n
+    perFrame[#perFrame + 1] = places(before + 1)
   end
   for f, n in ipairs(perFrame) do t.ok(n <= 25, "quadro " .. f .. ": " .. n .. " cartas") end -- 24 + a vira
   for _, e in ipairs(events) do
@@ -94,4 +98,37 @@ t.test("your_hand_in_your_order_is_on_the_monte_before_it_is_dealt", function()
     end
   end
   t.ok(holds >= 36, "todas as cartas dadas")
+end)
+
+-- Aura amarela na pilha em foco (a sua compra): segue o foco e some quando ele sai das pilhas.
+local function lastAura(events)
+  for i = #events, 1, -1 do if events[i].kind == "aura" then return events[i] end end
+end
+
+local function dealtWithLixo()
+  local v, events, s = viewWith(1)
+  local round = dealtRound()
+  round.lixo[1] = table.remove(round.monte)
+  v:roundStarted(round)
+  local now = 0
+  while now < 3 do now = now + FRAME; s:step(now) end
+  return v, events, round
+end
+
+t.test("focused_pile_gets_the_aura_and_it_follows_the_focus", function()
+  local v, events, round = dealtWithLixo()
+  t.eq(lastAura(events).parent, nil) -- a rodada começa sem aura
+  v:focus({ kind = "pile", pile = "monte" })
+  t.eq(lastAura(events).parent, "monte")
+  v:focus({ kind = "pile", pile = "lixo" })
+  t.eq(lastAura(events).parent, "lixo")
+  v:focus({ kind = "card", card = round.hands[1][1] })
+  t.ok(lastAura(events), "aura escondida"); t.eq(lastAura(events).parent, nil)
+end)
+
+t.test("aura_goes_away_when_the_round_ends", function()
+  local v, events = dealtWithLixo()
+  v:focus({ kind = "pile", pile = "monte" })
+  v:roundEnded({ draw = true })
+  t.eq(lastAura(events).parent, nil)
 end)
