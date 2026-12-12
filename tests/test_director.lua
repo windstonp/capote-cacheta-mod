@@ -227,3 +227,12 @@ t.test("lixo_card_is_still_refused_when_the_rest_would_close", function()
   t.eq({ ok, err }, { nil, "cannot_discard_lixo_card" })
   t.eq(r.result, nil)
 end)
+
+-- O director só diz que a linha leva o coringa; quem decide como mostrar é a view (painel ou texto).
+t.test("status_lines_with_the_coringa_tell_the_view", function()
+  local d, view, sch = setup({ humanSeat = 1, firstDealer = 4 })
+  d:start(); sch.pump()
+  local last = view:last("status")
+  t.eq(last.args[1], "Sua vez: compre do monte ou do lixo")
+  t.eq(last.args[2], true)
+end)

@@ -3,9 +3,11 @@
   - Status, dica e aviso: linhas com o widget de objetivo do tutorial (W_TutorialEntry_C), no canto de
     cima à esquerda. Linha vazia some.
   - Assentos: as plaquinhas nativas de cada jogador (CapoteRiveSeatTagComponent), com o nome, as vidas no
-    chip de cima e o anel de vez. Acima da cabeça elas ficam fora da câmera do personagem (que olha a
-    mesa): o HUD as leva para cima da mesa, perto de cada um, e clear() devolve tudo.
+    chip de cima e o anel de vez. As dos outros ficam bem acima da cabeça (a câmera é livre, como no
+    Truco); a sua, à frente da câmera. clear() devolve tudo.
+  - Coringa: o painel das manilhas do jogo (gamerefs.coringaPanel), com a vira e as 4 cartas do coringa.
 ]]
+local cards = require("cacheta.cards")
 local gamerefs = require("cacheta.ue.gamerefs")
 local texts = require("cacheta.texts")
 local clock = require("cacheta.ue.clock")
@@ -16,15 +18,14 @@ local hud = {}
 local NOTICE_SECONDS = 2.5
 -- ESlateVisibility: HitTestInvisible (a linha não pega o clique nas cartas) e Collapsed
 local VISIBLE, COLLAPSED = 3, 1
--- Onde ficam as plaquinhas: as dos lados entre o jogador e o centro da mesa, SEAT_UP acima dela (abaixo
--- das linhas do HUD); a da frente ao lado da cabeça (no meio do caminho cobriria o rosto); a sua à frente
--- da câmera, no canto de baixo à esquerda da mesa (f2_t7_tags10).
-local SEAT_TOWARD_CENTER, SEAT_UP = 0.5, 32
-local FRONT_SEAT, FRONT_SIDE, FRONT_UP = 3, 45, 5
+-- Onde ficam as plaquinhas: as dos outros HEAD_UP acima do osso Head (que fica na base do crânio; o
+-- cabelo passa uns 10 cm dele: f3/bones); a sua à frente da câmera, no canto de baixo à esquerda da mesa
+-- (f2_t7_tags10).
+local HEAD_BONE, HEAD_UP = "Head", 35
 local YOUR_TAG = { X = 60, Y = -34, Z = -3 } -- à frente, à esquerda e abaixo da câmera
 
 -- notice: geração do aviso (o relógio não cancela um after: o de um aviso antigo vê outra geração)
-local state = { lines = {}, tags = {}, notice = 0, warned = {} }
+local state = { lines = {}, tags = {}, notice = 0, warned = {}, panel = nil }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 local function F() return gamerefs.hud.fields end
@@ -87,9 +88,6 @@ end
 
 local function spots(tbl)
   local cam = tbl.cameraXf()
-  local c = tbl.center.loc
-  local dx, dy = c.X - cam.loc.X, c.Y - cam.loc.Y
-  local len = math.sqrt(dx * dx + dy * dy)
   local out = {}
   for i, seat in ipairs(tbl.seats) do
     if i == 1 then
@@ -100,17 +98,9 @@ local function spots(tbl)
         Y = l.Y + fwd.Y * o.X + right.Y * o.Y + up.Y * o.Z,
         Z = l.Z + fwd.Z * o.X + right.Z * o.Y + up.Z * o.Z,
       }
-    elseif i == FRONT_SEAT then
-      local head = seat.mesh:GetSocketLocation(FName("head"))
-      -- à direita de quem olha da câmera
-      out[i] = { X = head.X - dy / len * FRONT_SIDE, Y = head.Y + dx / len * FRONT_SIDE, Z = head.Z + FRONT_UP }
     else
-      local s = seat.xf.loc
-      out[i] = {
-        X = s.X + (c.X - s.X) * SEAT_TOWARD_CENTER,
-        Y = s.Y + (c.Y - s.Y) * SEAT_TOWARD_CENTER,
-        Z = c.Z + SEAT_UP,
-      }
+      local head = seat.mesh:GetSocketLocation(FName(HEAD_BONE))
+      out[i] = { X = head.X, Y = head.Y, Z = head.Z + HEAD_UP }
     end
   end
   return out
@@ -168,6 +158,82 @@ local function placeTags(tbl)
   end
 end
 
+-- Coringa ---------------------------------------------------------------------------------------
+
+-- O painel das manilhas do HUD do Truco: a vira, a seta e as 4 cartas do coringa surgem no meio da tela
+-- e vão para o canto de cima à direita. Como no Truco, ♦ ♠ ♥ ♣.
+local PANEL_SUITS = { "D", "S", "H", "C" }
+
+local function load(path)
+  local o = StaticFindObject(path)
+  if not valid(o) and LoadAsset then
+    local l = LoadAsset(path)
+    o = valid(l) and l or StaticFindObject(path)
+  end
+  return valid(o) and o or nil
+end
+
+local function cardTag(card)
+  local data = load(cards.assetPath(card))
+  return { TagName = FName(data.CardTag.TagName:ToString()) }
+end
+
+local function makePanel()
+  local P = gamerefs.coringaPanel
+  local cls = load(P.class)
+  local gm = FindFirstOf("CapoteTrucoGameMode")
+  local pc = valid(gm) and gm:GetControllerForSeat(0) or nil
+  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+  if not (cls and valid(pc) and valid(wbl)) then error("sem o painel de manilhas") end
+  local w = wbl:Create(pc, cls, pc)
+  w:AddToViewport(P.zorder)
+  w.TitleText:SetText(FText(texts.coringaTitle()))
+  return w
+end
+
+-- Canto de cima à direita, pelo tamanho da tela em unidades do Slate (com as âncoras da viewport o
+-- painel parava fora da tela: f5_mq).
+local function dock(w)
+  local P = gamerefs.coringaPanel
+  local wl = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+  local size, scale = wl:GetViewportSize(w), wl:GetViewportScale(w)
+  w:SetPositionInViewport({ X = size.X / scale - P.right - P.size.X, Y = P.top }, false)
+  w:SetDesiredSizeInViewport(P.size)
+end
+
+-- A face de uma imagem do painel, do atlas das cartas da mesa.
+local function face(w, image, card)
+  local P = gamerefs.coringaPanel
+  local kml = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+  local mid = kml:CreateDynamicMaterialInstance(w, load(P.faceMaterial), FName("Cacheta_" .. image), 0)
+  mid:SetTextureParameterValue(FName("Atlas"), load(P.atlas))
+  mid:SetScalarParameterValue(FName("VerticalCards"), P.rows)
+  mid:SetScalarParameterValue(FName("CardIndex"), cards.atlasIndex(card))
+  w[image]:SetBrushFromMaterial(mid)
+end
+
+-- Mostra a vira e as 4 cartas do coringa (rank); vira = nil esconde. Devolve se o painel está na tela.
+function hud.coringa(vira, rank)
+  if not vira then
+    if valid(state.panel) then try("coringa", function() state.panel:HideManilhas() end) end
+    return false
+  end
+  return try("coringa", function()
+    if not valid(state.panel) then state.panel = makePanel() end
+    local w = state.panel
+    dock(w)
+    local list, tags = {}, {}
+    for i, s in ipairs(PANEL_SUITS) do
+      list[i] = { rank = rank, suit = s }
+      tags[i] = cardTag(list[i])
+    end
+    w:ShowManilhas(tags, cardTag(vira))
+    -- depois do ShowManilhas, que põe as faces do atlas do Truco
+    face(w, "ViraImage", vira)
+    for i, c in ipairs(list) do face(w, "ManilhaImage" .. (i - 1), c) end
+  end)
+end
+
 -- API --------------------------------------------------------------------------------------------
 
 function hud.init(tbl)
@@ -207,6 +273,8 @@ end
 
 function hud.clear()
   state.notice = state.notice + 1
+  if valid(state.panel) then try("coringa", function() state.panel:RemoveFromParent() end) end
+  state.panel = nil
   for _, w in pairs(state.lines) do
     if valid(w) then try("linhas", function() w:RemoveFromParent() end) end
   end

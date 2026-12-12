@@ -33,10 +33,9 @@ end
 function Director:name(seat) return self.match.players[seat].name end
 function Director:isHuman(seat) return seat == self.humanSeat end
 
+-- withCoringa: a linha é da rodada e pode citar o coringa; a view decide (o painel ou o texto).
 function Director:status(text, withCoringa)
-  local r = self.match.round
-  if withCoringa and r then text = texts.withCoringa(text, r.coringaRank) end
-  self.view:status(text)
+  self.view:status(text, withCoringa)
 end
 
 -- Assentos: nome, vidas, se saiu e se é a vez dele (só durante a rodada).

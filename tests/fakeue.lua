@@ -232,6 +232,15 @@ function M.widgetLibrary(ue)
     w.RemoveFromParent = function(me) me.removed = true; me.inViewport = false end
     w.SetPositionInViewport = function(me, pos) me.pos = { X = pos.X, Y = pos.Y } end
     w.SetVisibility = function(me, v) me.vis = v end
+    -- painel de manilhas (WBP_ManilhaPanel): título, as imagens das cartas e o show/hide
+    w.SetDesiredSizeInViewport = function(me, size) me.size = { X = size.X, Y = size.Y } end
+    w.TitleText = obj({ SetText = function(_, t) w.title = t:ToString() end })
+    w.hideCount = 0
+    w.ShowManilhas = function(me, tags, vira) me.shown = { tags = tags, vira = vira } end
+    w.HideManilhas = function(me) me.hideCount = me.hideCount + 1 end
+    for _, n in ipairs({ "ViraImage", "ManilhaImage0", "ManilhaImage1", "ManilhaImage2", "ManilhaImage3" }) do
+      w[n] = obj({ SetBrushFromMaterial = function(img, mid) img.mid = mid end })
+    end
     self.created[#self.created + 1] = w
     return w
   end

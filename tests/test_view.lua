@@ -17,7 +17,7 @@ local function dealtRound()
   return round
 end
 
-local function viewWith(humanSeat)
+local function viewWith(humanSeat, hudFake)
   fakeue.new()
   local events = {}
   package.loaded["cacheta.ue.cardview"] = {
@@ -26,6 +26,7 @@ local function viewWith(humanSeat)
     aura = function(parent) events[#events + 1] = { kind = "aura", parent = parent } end,
   }
   package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
+  if hudFake then package.loaded["cacheta.ue.hud"] = hudFake end
   package.loaded["cacheta.ue.view"] = nil
   local s = scheduler.new()
   local View = require("cacheta.ue.view")
@@ -131,4 +132,47 @@ t.test("aura_goes_away_when_the_round_ends", function()
   v:focus({ kind = "pile", pile = "monte" })
   v:roundEnded({ draw = true })
   t.eq(lastAura(events).parent, nil)
+end)
+
+-- Coringa no painel de manilhas do jogo: aparece depois da distribuição e sai no fim da rodada.
+-- A linha de status só cita o coringa se o painel não estiver na tela.
+local function hudFake(panelWorks)
+  local h = { statuses = {}, coringas = {} }
+  h.status = function(text) h.statuses[#h.statuses + 1] = text end
+  h.coringa = function(vira, rank)
+    h.coringas[#h.coringas + 1] = vira and rank or "fora"
+    return vira ~= nil and panelWorks
+  end
+  return setmetatable(h, { __index = function() return function() end end })
+end
+
+local function dealt(h)
+  local v, _, s = viewWith(1, h)
+  local round = dealtRound()
+  round.coringaRank = 10
+  v:roundStarted(round)
+  local function run(secs) local now = s.now or 0; for _ = 1, secs * 60 do now = now + FRAME; s:step(now) end end
+  return v, run
+end
+
+t.test("coringa_panel_shows_after_the_deal_and_leaves_at_round_end", function()
+  local h = hudFake(true)
+  local v, run = dealt(h)
+  t.eq(h.coringas, {})
+  run(3)
+  t.eq(h.coringas, { 10 })
+  v:roundEnded({ draw = true })
+  t.eq(h.coringas, { 10, "fora" })
+end)
+
+t.test("status_names_the_coringa_only_without_the_panel", function()
+  for _, works in ipairs({ true, false }) do
+    local h = hudFake(works)
+    local v, run = dealt(h)
+    run(3)
+    v:status("Vez de Zé", true)
+    t.eq(h.statuses[#h.statuses], works and "Vez de Zé" or "Vez de Zé  ·  Coringa: 10")
+    v:status("Rodada empatada")
+    t.eq(h.statuses[#h.statuses], "Rodada empatada")
+  end
 end)

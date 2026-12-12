@@ -244,6 +244,7 @@ function View:roundStarted(round, match)
   self:later(total - DEAL_EXTRA + DEAL_MOVE, function()
     self.dealing = false
     if self.humanSeat and round.hands[self.humanSeat] then self:layoutHuman(RELAYOUT) end
+    self.coringaShown = hud.coringa(round.vira, round.coringaRank)
   end)
   return total + DEAL_MOVE
 end
@@ -281,7 +282,11 @@ function View:handChanged(seat, hand)
   if not self.dealing then self:layoutHuman(RELAYOUT) end
 end
 
-function View:status(text) hud.status(text) end
+-- Com o painel do coringa na tela, a linha não repete o coringa.
+function View:status(text, withCoringa)
+  if withCoringa and self.round and not self.coringaShown then text = texts.withCoringa(text, self.round.coringaRank) end
+  hud.status(text)
+end
 function View:notice(text) hud.notice(text) end
 -- Os bots olham as cartas na vez deles e baixam a mão depois.
 function View:seatsChanged(seats)
@@ -301,6 +306,7 @@ end
 function View:roundEnded(result, match)
   self.focused, self.focusedPile = nil, nil
   self:showAura()
+  self.coringaShown = hud.coringa(nil)
   if result.draw then return DRAWN_ROUND end
   local rows = #result.melds
   for j, meld in ipairs(result.melds) do

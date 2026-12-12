@@ -109,6 +109,18 @@ g.hud = {
   },
 }
 
+-- Coringa: o painel das manilhas do HUD do Truco (WBP_ManilhaPanel; no WBP_MainHUD fica no canto de cima
+-- à direita, 35 da direita e 50 do topo, 320 × 128). O atlas dele é o do Truco (MI_CardFace_Truco_UI, 40
+-- cartas): as imagens usam o M_CardFace_UI com o atlas das cartas da mesa (4 colunas × 13 linhas).
+g.coringaPanel = {
+  class = "/Game/0_Game/Shared/UI/HUD/WBP_ManilhaPanel.WBP_ManilhaPanel_C",
+  faceMaterial = "/Game/0_Game/Materials/M_CardFace_UI.M_CardFace_UI",
+  atlas = "/Game/0_Game/Textures/Atlas_Betejack_2.Atlas_Betejack_2",
+  rows = 13,
+  right = 35, top = 50, size = { X = 320, Y = 128 },
+  zorder = 20,
+}
+
 -- Q7: textos da pausa no VM do Board (CapoteRivePause.Board.RiveArtboard.BoundViewModel).
 -- fields: trocados por texts.pauseText. truco: os textos da mesa, trocados pelos da Cacheta (texts.PAUSE).
 g.pause = {

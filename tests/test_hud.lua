@@ -1,7 +1,7 @@
 local t = require("t"); local fakeue = require("fakeue")
 
--- HUD da Cacheta: linhas do objetivo do tutorial (status, dica, aviso) e as plaquinhas nativas dos
--- assentos, levadas para cima da mesa (acima da cabeça ficam fora da câmera do personagem).
+-- HUD da Cacheta: linhas do objetivo do tutorial (status, dica, aviso), as plaquinhas nativas dos
+-- assentos (as dos outros acima da cabeça) e o painel de manilhas do jogo mostrando o coringa.
 local VISIBLE, COLLAPSED = 3, 1 -- HitTestInvisible (não pega o clique nas cartas), Collapsed
 
 local function setup()
@@ -122,4 +122,102 @@ t.test("a_failing_tag_field_is_logged_once", function()
   for _, l in ipairs(ue.logs) do if l:find("partnerLabel", 1, true) then n = n + 1 end end
   t.eq(n, 1)
   t.eq(gm.tags[2].vm.strings.Name, "Antenor") -- os outros campos continuam
+end)
+
+t.test("the_others_tags_sit_right_above_their_heads", function()
+  local _, gm = setup()
+  for i = 2, 4 do
+    local head = gm:GetControllerForSeat(i - 1).Pawn.Mesh:GetSocketLocation(FName("Head"))
+    local at = gm.tags[i].world
+    t.eq({ at.X, at.Y }, { head.X, head.Y })
+    t.ok(at.Z > head.Z + 20 and at.Z < head.Z + 60, "altura acima da cabeça: " .. (at.Z - head.Z))
+  end
+end)
+
+-- Coringa: o painel das manilhas do jogo (WBP_ManilhaPanel), com as 4 cartas do coringa e a vira.
+local cards = require("cacheta.cards")
+
+local function panelWorld(withPanel)
+  local ue, gm, wbl, hud = setup()
+  local P = require("cacheta.ue.gamerefs").coringaPanel
+  if withPanel ~= false then ue.static[P.class] = fakeue.obj({ name = "painel" }) end
+  ue.static[P.faceMaterial] = fakeue.obj({ name = "face" })
+  ue.static[P.atlas] = fakeue.obj({ name = "atlas" })
+  for _, s in ipairs(cards.SUITS) do
+    for r = 1, 13 do
+      ue.static[cards.assetPath({ rank = r, suit = s })] = fakeue.obj({ CardTag = { TagName = FName(r .. s) } })
+    end
+  end
+  ue.static["/Script/Engine.Default__KismetMaterialLibrary"] = fakeue.obj({
+    CreateDynamicMaterialInstance = function(_, _, parent)
+      local m = fakeue.obj({ parent = parent, scalars = {}, textures = {} })
+      m.SetScalarParameterValue = function(self, n, v) self.scalars[n:ToString()] = v end
+      m.SetTextureParameterValue = function(self, n, v) self.textures[n:ToString()] = v end
+      return m
+    end,
+  })
+  ue.static["/Script/UMG.Default__WidgetLayoutLibrary"] = fakeue.obj({
+    GetViewportSize = function() return { X = 2560, Y = 1440 } end,
+    GetViewportScale = function() return 4 / 3 end,
+  })
+  return ue, wbl, hud, P
+end
+
+local function panels(wbl, P)
+  local out = {}
+  for _, w in ipairs(wbl.created) do if w.class == StaticFindObject(P.class) then out[#out + 1] = w end end
+  return out
+end
+local function tagNames(list)
+  local out = {}
+  for i, tg in ipairs(list) do out[i] = tg.TagName:ToString() end
+  return out
+end
+
+t.test("coringa_shows_in_the_games_manilha_panel", function()
+  local _, wbl, hud, P = panelWorld()
+  t.eq(hud.coringa({ rank = 9, suit = "C" }, 10), true)
+  local w = panels(wbl, P)[1]
+  t.ok(w, "painel criado")
+  t.eq(w.inViewport, true)
+  t.eq(w.title, "Coringas")
+  t.eq(tagNames(w.shown.tags), { "10D", "10S", "10H", "10C" }) -- ♦ ♠ ♥ ♣, a ordem do Truco
+  t.eq(w.shown.vira.TagName:ToString(), "9C")
+  -- no canto de cima à direita, como no HUD do Truco: 35 da direita, 50 do topo, 320 × 128
+  t.eq(w.size, { X = 320, Y = 128 })
+  t.eq(w.pos, { X = 1920 - 35 - 320, Y = 50 })
+end)
+
+-- O atlas do painel é o do Truco (40 cartas, sem 8, 9 e 10): as faces vêm do atlas das cartas da mesa.
+t.test("coringa_faces_come_from_the_52_card_atlas", function()
+  local _, wbl, hud, P = panelWorld()
+  hud.coringa({ rank = 9, suit = "C" }, 10)
+  local w = panels(wbl, P)[1]
+  local want = { ViraImage = 35, ManilhaImage0 = 36, ManilhaImage1 = 37, ManilhaImage2 = 38, ManilhaImage3 = 39 }
+  for name, idx in pairs(want) do
+    local mid = w[name].mid
+    t.ok(mid, name)
+    t.eq(mid.parent, StaticFindObject(P.faceMaterial))
+    t.eq(mid.textures.Atlas, StaticFindObject(P.atlas))
+    t.eq(mid.scalars.VerticalCards, 13)
+    t.eq(mid.scalars.CardIndex, idx)
+  end
+end)
+
+t.test("coringa_panel_hides_between_rounds_and_leaves_on_clear", function()
+  local _, wbl, hud, P = panelWorld()
+  hud.coringa({ rank = 9, suit = "C" }, 10)
+  hud.coringa(nil)
+  local w = panels(wbl, P)[1]
+  t.eq(w.hideCount, 1)
+  hud.coringa({ rank = 1, suit = "H" }, 2)
+  t.eq(#panels(wbl, P), 1) -- o mesmo painel a partida toda
+  t.eq(tagNames(w.shown.tags), { "2D", "2S", "2H", "2C" })
+  hud.clear()
+  t.eq(w.removed, true)
+end)
+
+t.test("without_the_panel_the_coringa_is_not_shown", function()
+  local _, _, hud = panelWorld(false)
+  t.eq(hud.coringa({ rank = 9, suit = "C" }, 10), false)
 end)

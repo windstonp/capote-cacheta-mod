@@ -23,6 +23,8 @@ function texts.reshuffled() return "O monte acabou: o lixo foi embaralhado" end
 function texts.drawnRound() return "Rodada empatada: ninguém perde vida" end
 function texts.winner(name) return (name or "Você") .. " venceu a Cacheta!" end
 function texts.withCoringa(text, rank) return text .. "  ·  Coringa: " .. cards.rankLabel(rank) end
+-- Título do painel de manilhas do jogo, que mostra as 4 cartas do coringa.
+function texts.coringaTitle() return "Coringas" end
 
 -- Linha de dicas: as teclas do jogo (A/D escolhem, E confirma, Espaço levanta a mão).
 local HINTS = {
