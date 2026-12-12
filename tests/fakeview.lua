@@ -3,6 +3,7 @@ local M = {}
 
 local METHODS = {
   "roundStarted", "drew", "discarded", "handChanged", "status", "roundEnded", "matchOver", "humanTurn", "notice", "seatsChanged",
+  "turnTimer", "reveal", "rename",
 }
 
 function M.newView(hooks)
@@ -41,6 +42,33 @@ function M.newScheduler()
   end
   function s.pending() return #queue end
   return s
+end
+
+-- Relógio falso: after(segundos, fn) vence com advance(segundos); roda em ordem de tempo (e de chegada,
+-- no empate), inclusive o que for agendado durante o advance.
+function M.newClock()
+  local queue, now, seq = {}, 0, 0
+  local c = {}
+  function c.after(seconds, fn)
+    seq = seq + 1
+    queue[#queue + 1] = { at = now + (seconds or 0), seq = seq, fn = fn }
+  end
+  function c.advance(seconds)
+    local target = now + seconds
+    while true do
+      local best
+      for i, e in ipairs(queue) do
+        if e.at <= target and (not best or e.at < queue[best].at or (e.at == queue[best].at and e.seq < queue[best].seq)) then best = i end
+      end
+      if not best then break end
+      local e = table.remove(queue, best)
+      now = e.at
+      e.fn()
+    end
+    now = target
+  end
+  function c.now() return now end
+  return c
 end
 
 return M

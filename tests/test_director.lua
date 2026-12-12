@@ -236,3 +236,126 @@ t.test("status_lines_with_the_coringa_tell_the_view", function()
   t.eq(last.args[1], "Sua vez: compre do monte ou do lixo")
   t.eq(last.args[2], true)
 end)
+
+-- Plateia (fase 3): dois humanos (1 e 2) e dois bots, cada humano com a sua view.
+local texts = require("cacheta.texts")
+local function setup2(opts)
+  local A, B = fv.newView(), fv.newView()
+  local sch = opts.turnSeconds and fv.newClock() or fv.newScheduler()
+  local players = {}
+  for i, name in ipairs({ "Alvesz", "Zé", "Cida", "Tião" }) do players[i] = { name = name, bot = i > 2 } end
+  local m = Match.new({ players = players, rand = rng.new(opts.seed or 5), firstDealer = opts.firstDealer })
+  local audience = { { seat = 1, view = A }, { seat = 2, view = B } }
+  for _, e in ipairs(opts.extra or {}) do audience[#audience + 1] = e end
+  local d = Director.new({
+    match = m, after = sch.after, humanSeat = 1, humans = { [1] = true, [2] = true },
+    audience = audience, turnSeconds = opts.turnSeconds,
+  })
+  return d, A, B, sch, m
+end
+
+t.test("two_humans_each_get_their_own_turn_texts", function()
+  local d, A, B, sch = setup2({ firstDealer = 4 }); d:start(); sch.pump()
+  t.ok(startsWith(A:last("status").args[1], "Sua vez: compre"), A:last("status").args[1])
+  t.eq(B:last("status").args[1], texts.turnOf("Alvesz"))
+end)
+
+t.test("hand_goes_only_to_its_owner", function()
+  local d, A, B, sch = setup2({ firstDealer = 4 }); d:start(); sch.pump()
+  t.ok(A:count("handChanged") > 0); t.ok(B:count("handChanged") > 0)
+  for _, c in ipairs(A.calls) do if c.name == "handChanged" then t.eq(c.args[1], 1) end end
+  for _, c in ipairs(B.calls) do if c.name == "handChanged" then t.eq(c.args[1], 2) end end
+end)
+
+t.test("remote_seat_plays_through_player_actions", function()
+  local d, A, _, sch, m = setup2({ firstDealer = 1 }); d:start(); sch.pump()
+  t.eq(m.round.turn, 2)
+  t.ok(d:playerDraw(2, "monte")); sch.pump()
+  t.ok(d:playerDiscard(2, m.round.hands[2][1].id)); sch.pump()
+  local seen = false
+  for _, c in ipairs(A.calls) do if c.name == "discarded" and c.args[1] == 2 then seen = true end end
+  t.ok(seen); t.eq(m.round.turn, 1)
+end)
+
+t.test("actions_for_another_seat_are_refused", function()
+  local d, _, _, sch = setup2({ firstDealer = 4 }); d:start(); sch.pump()
+  t.eq(select(2, d:playerDraw(2, "monte")), "not_your_turn")
+  t.eq(select(2, d:playerDraw(3, "monte")), "bot")
+end)
+
+t.test("repeated_draw_is_refused", function()
+  local d, A, _, sch, m = setup2({ firstDealer = 4 }); d:start(); sch.pump()
+  t.ok(d:playerDraw(1, "monte"))
+  t.eq(d:playerDraw(1, "monte"), nil); sch.pump()
+  t.eq(d:playerDraw(1, "monte"), nil)
+  t.eq(#m.round.hands[1], 10); t.eq(A:count("drew"), 1)
+end)
+
+t.test("timer_runs_out_and_the_bot_plays_for_the_seat", function()
+  local d, A, B, clk, m = setup2({ firstDealer = 4, turnSeconds = 30 }); d:start(); clk.advance(5)
+  t.eq(A:last("turnTimer").args, { 1, 30 })
+  clk.advance(24); t.eq(m.round.turn, 1); t.eq(A:count("drew"), 0)
+  clk.advance(2)
+  t.eq(A:last("notice").args[1], texts.timeUp())
+  t.ok(B:count("discarded") >= 1); t.ok(m.round.turn ~= 1)
+  t.eq(A:last("humanTurn").args[1].phase, "wait")
+end)
+
+t.test("acting_in_time_cancels_the_timer", function()
+  local d, A, _, clk, m = setup2({ firstDealer = 4, turnSeconds = 30 }); d:start(); clk.advance(5)
+  t.ok(d:playerDraw(1, "monte")); clk.advance(1)
+  t.ok(d:playerDiscard(1, m.round.hands[1][1].id)); clk.advance(40)
+  for _, c in ipairs(A.calls) do t.ok(not (c.name == "notice" and c.args[1] == texts.timeUp())) end
+end)
+
+t.test("bots_turns_hide_the_timer", function()
+  local d, A, _, clk, m = setup2({ firstDealer = 2, turnSeconds = 30 })
+  d:start(); clk.advance(0.5)
+  t.eq(m.round.turn, 3)
+  local last = A:last("turnTimer"); t.eq(last.args[1], 3); t.eq(last.args[2], nil)
+end)
+
+t.test("a_seat_that_leaves_on_its_draw_is_played_by_the_bot", function()
+  local d, A, _, sch, m = setup2({ firstDealer = 1 }); d:start(); sch.pump()
+  t.eq(m.round.turn, 2)
+  d:seatLeft(2)
+  t.eq(A:last("notice").args[1], texts.leftSeat("Zé")); sch.pump()
+  t.ok(m.round.turn ~= 2)
+  t.eq(select(2, d:playerDraw(2, "monte")), "bot")
+end)
+
+t.test("a_seat_that_leaves_after_drawing_is_discarded_by_the_bot", function()
+  local d, _, _, sch, m = setup2({ firstDealer = 1 }); d:start(); sch.pump()
+  t.ok(d:playerDraw(2, "monte")); sch.pump()
+  d:seatLeft(2); sch.pump()
+  t.ok(m.round.turn ~= 2 or m.round.result ~= nil); t.ok(#m.round.hands[2] <= 9)
+end)
+
+t.test("a_seat_that_leaves_while_its_draw_settles_is_discarded_by_the_bot", function()
+  local d, _, _, sch, m = setup2({ firstDealer = 1 }); d:start(); sch.pump()
+  t.ok(d:playerDraw(2, "monte"))
+  d:seatLeft(2); sch.pump()
+  t.ok(m.round.turn ~= 2 or m.round.result ~= nil); t.ok(#m.round.hands[2] <= 9)
+end)
+
+t.test("a_seat_that_leaves_during_the_deal_is_a_bot_on_its_turn", function()
+  local d, _, B, sch, m = setup2({ firstDealer = 1 }); d:start()
+  d:seatLeft(2); sch.pump()
+  t.ok(m.round.turn ~= 2)
+  for _, c in ipairs(B.calls) do t.ok(not (c.name == "humanTurn" and c.args[1].phase == "draw")) end
+end)
+
+t.test("a_watcher_starts_at_the_next_round", function()
+  local d, _, _, sch = setup2({ firstDealer = 4 }); d:start(); sch.pump()
+  local S = fv.newView(); d:addWatcher({ seat = nil, view = S })
+  t.eq(S:last("notice").args[1], texts.watchNextRound()); t.eq(S:count("drew"), 0)
+  t.ok(d:playerDraw(1, "monte")); sch.pump()
+  t.eq(S:count("drew"), 0)
+end)
+
+t.test("a_spectator_reads_every_turn_by_name", function()
+  local S = fv.newView()
+  local d, _, _, sch = setup2({ firstDealer = 4, extra = { { seat = nil, view = S } } }); d:start(); sch.pump()
+  t.eq(S:last("status").args[1], texts.turnOf("Alvesz")); t.eq(S:count("handChanged"), 0)
+  t.eq(S:count("roundStarted"), 1)
+end)
