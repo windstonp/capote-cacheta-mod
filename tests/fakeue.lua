@@ -301,4 +301,223 @@ function M.room(ue, opts)
   return net
 end
 
+-- VM Rive completo (Tarefa 7): valores por nome (texto, número, bool, enum, imagem) e filhos.
+local function rvm(values, children)
+  local vm = obj({ v = values or {}, c = children or {} })
+  vm.GetStringValue = function(self, n, o)
+    local x = self.v[n]; if type(x) ~= "string" then return false end
+    o.OutString = fstring(x); return true
+  end
+  vm.SetStringValue = function(self, n, x) self.v[n] = x end
+  vm.GetNumberValue = function(self, n, o)
+    local x = self.v[n]; if type(x) ~= "number" then return false end
+    o.OutNumber = x; return true
+  end
+  vm.SetNumberValue = function(self, n, x) self.v[n] = x end
+  vm.GetBoolValue = function(self, n, o) o.OutValue = self.v[n] == true; return true end
+  vm.SetBoolValue = function(self, n, x) self.v[n] = x end
+  vm.GetEnumValue = function(self, n, o)
+    local x = self.v[n]; if x == nil then return false end
+    o.EnumValue = fstring(x); return true
+  end
+  vm.SetEnumValue = function(self, n, x) self.v[n] = x end
+  vm.SetImageValue = function(self, n, x) self.v[n] = x end
+  vm.GetViewModelValue = function(self, n, o) o.OutViewModel = self.c[n]; return self.c[n] ~= nil end
+  return vm
+end
+M.rvm = rvm
+
+local function fakeArray(list)
+  return {
+    list = list,
+    ForEach = function(self, fn) for i, v in ipairs(self.list) do fn(i, { get = function() return v end }) end end,
+    GetArrayNum = function(self) return #self.list end,
+  }
+end
+
+local MODES = { mTruco = "Game.Mode.Truco", mCapote = "Game.Mode.Capote", mSinuca = "Game.Mode.Pool" }
+
+local function deepCopy(x)
+  if type(x) ~= "table" then return x end
+  local o = {}; for k, v in pairs(x) do if type(v) ~= "function" then o[k] = deepCopy(v) end end; return o
+end
+
+-- A sala do jogo (Tarefa 7), como vista na Tarefa 1. opts = os de M.room mais
+-- names = { [id] = nome }, players (4), turnSeconds (30), spectators/seeCards (false), mode, spectatorIds.
+-- ue.tick() roda o "jogo" (que reescreve textos quando algo muda) e avança o relógio 100 ms.
+function M.roomScreen(ue, opts)
+  local net = M.room(ue, opts)
+  local names = opts.names or {}
+  local lobby = {
+    selectedMode = opts.mode or "Game.Mode.Truco", players = opts.players or 4, turnSeconds = opts.turnSeconds or 30,
+    spectators = opts.spectators or false, seeCards = opts.seeCards or false, ready = {},
+  }
+  ue.lobby = lobby
+  function lobby.set(v) for k, x in pairs(v) do lobby[k] = x end; lobby.dirty = true end
+
+  local order = {}
+  if opts.host then
+    order[1] = opts.me; for _, g in ipairs(opts.guests or {}) do order[#order + 1] = g end
+  else
+    order[1] = opts.hostId; order[2] = opts.me; for _, g in ipairs(opts.others or {}) do order[#order + 1] = g end
+  end
+  local states, seated = {}, {}
+  local spect = {}; for _, id in ipairs(opts.spectatorIds or {}) do spect[id] = true end
+  for _, id in ipairs(order) do
+    local ps = net.pcs[id] and net.pcs[id].PlayerState or obj({ PlayerId = id })
+    ps.GetPlayerName = function() return fstring(names[id] or ("P" .. id)) end
+    states[#states + 1] = ps
+    if not spect[id] then seated[#seated + 1] = { PlayerState = ps, TeamIndex = 0, SlotIndex = #seated } end
+  end
+  net.playerState = function(id) for _, ps in ipairs(states) do if ps.PlayerId == id then return ps end end end
+
+  local gs = ue.first["CapoteLobbyGameState"]
+  gs.PlayerArray = fakeArray(states)
+  gs.TrucoLobbySlots = fakeArray(seated)
+  gs.IsLobbyPlayerReady = function(_, ps) return lobby.ready[ps.PlayerId] == true end
+  gs.SetTrucoLobbyPlayerReady = function(_, ps, v) lobby.ready[ps.PlayerId] = v; lobby.dirty = true; return true end
+  if opts.host then
+    ue.first["CapoteLobbyGameMode"] = obj({
+      ApplyHostGameModeSelection = function(_, tag) lobby.selectedMode = tag.TagName:ToString(); lobby.dirty = true end,
+    })
+  end
+  local cfg = { PresetConfig = {}, LobbySettings = {} }
+  ue.first["CapoteMatchConfigSubsystem"] = obj({ CurrentConfig = cfg })
+
+  local function row(label) return rvm({ Label = label, Value = "", Hidden = 0 }, { sel = rvm({ Value = "", nextClicks = 0, prevClicks = 0 }), tog = rvm({ On = false }) }) end
+  local rows = {
+    r0 = row("Variantes"), r1 = row("Modo torneio"), R2 = row("Baralho Limpo"), r3 = row("Permitir espectadores"),
+    r4 = row("Espectadores podem ver cartas"), r5 = row("Máximo de jogadores"), r6 = row("Tempo limite para jogar"),
+    r7 = row("Tempo limite de resposta do Truco"), r8 = row("Modo torneio"),
+  }
+  rows.r8.v.Hidden = 1
+  rows.r3.c.tog.v.On = lobby.spectators; rows.r4.c.tog.v.On = lobby.seeCards
+  local function tile(name, state) return rvm({ Name = name, line = "", State = state, artHidden = 1, clicks = 0 }) end
+  local tiles = { mTruco = tile("TRUCO", "idle"), mCapote = tile("CAPOTE", "idle"), mSinuca = tile("SINUCA", "idle"),
+                  mBetejack = tile("21 DA BETE", "locked"), mDomino = tile("DOMINÓ", "locked") }
+  tiles.mDomino.v.artHidden = 0
+  local rulesChildren = {}; for k, v in pairs(rows) do rulesChildren[k] = v end; for k, v in pairs(tiles) do rulesChildren[k] = v end
+  local rulesVm = rvm({ dominoHidden = 1, tipText = "dica do Truco", footnote = "Trocar a variante tira o pronto" }, rulesChildren)
+  local lrow = function(label) return rvm({ Label = label, Value = "", Hidden = 0 }) end
+  local summary = { l0 = lrow("Variantes"), l1 = lrow("Modo torneio"), l2 = lrow("Baralho Limpo"),
+                    l3 = lrow("Permitir espectadores"), l4 = lrow("Espectadores podem ver cartas"), l5 = lrow("Máximo de jogadores") }
+  local slots = {}
+  for i = 0, 5 do slots["s" .. i] = rvm({ Name = "", Hidden = 1 }, { StatusTag = rvm({ Status = "" }) }) end
+  local roomChildren = { Lineup = rvm({}, slots), Start = rvm({ Disabled = true, badge = "" }) }
+  for k, v in pairs(summary) do roomChildren[k] = v end
+  local roomVm = rvm({ modeTitle = "", modeDetail = "", Status = "" }, roomChildren)
+  ue.first["CapoteRiveRoom"] = obj({ VM = roomVm, RulesVM = rulesVm })
+  ue.first["CapoteRiveFrontend"] = nil
+
+  local seen = { r5n = 0, r5p = 0, r6n = 0, r6p = 0, clicks = {} }
+  for k in pairs(tiles) do seen.clicks[k] = 0 end
+  local PLAYERS, TURNS = { 2, 4, 6 }, { 15, 30, 45, 60 }
+  local function step(list, value, d)
+    local i = 1; for j, v in ipairs(list) do if v == value then i = j end end
+    return list[math.max(1, math.min(#list, i + d))]
+  end
+  local function yes(b) return b and "Sim" or "Não" end
+  lobby.dirty = true
+
+  -- O "jogo": reage aos contadores e botões e, quando algo mudou, reescreve os textos dele.
+  function ue.renderRoom()
+    if not ue.first["CapoteLobbyGameState"] then return end
+    local s5, s6 = rows.r5.c.sel, rows.r6.c.sel
+    local function delta(sel, key, field)
+      local d = sel.v[field] - seen[key]; seen[key] = sel.v[field]; return d
+    end
+    local dp = delta(s5, "r5n", "nextClicks") - delta(s5, "r5p", "prevClicks")
+    if dp ~= 0 then lobby.players = step(PLAYERS, lobby.players, dp); lobby.dirty = true end
+    local dt = delta(s6, "r6n", "nextClicks") - delta(s6, "r6p", "prevClicks")
+    if dt ~= 0 then lobby.turnSeconds = step(TURNS, lobby.turnSeconds, dt); lobby.dirty = true end
+    if rows.r3.c.tog.v.On ~= lobby.spectators then lobby.spectators = rows.r3.c.tog.v.On; lobby.dirty = true end
+    if rows.r4.c.tog.v.On ~= lobby.seeCards then lobby.seeCards = rows.r4.c.tog.v.On; lobby.dirty = true end
+    for k, t in pairs(tiles) do
+      if t.v.clicks ~= seen.clicks[k] then
+        seen.clicks[k] = t.v.clicks
+        if MODES[k] and opts.host and MODES[k] ~= lobby.selectedMode then lobby.selectedMode = MODES[k]; lobby.dirty = true end
+      end
+    end
+    gs.SelectedGameModeTag = { TagName = FName(lobby.selectedMode) }
+    cfg.PlayerCount = lobby.players; cfg.PresetConfig.SecondsToPlay = lobby.turnSeconds + 0.0
+    cfg.LobbySettings.bAllowSpectators = lobby.spectators
+    local allReady = true
+    for _, ps in ipairs(states) do if not lobby.ready[ps.PlayerId] then allReady = false end end
+    roomVm.c.Start.v.Disabled = not allReady
+    if not lobby.dirty then return end
+    lobby.dirty = false
+    for k, t in pairs(tiles) do if MODES[k] then t.v.State = (MODES[k] == lobby.selectedMode) and "current" or "idle" end end
+    roomVm.v.modeTitle = "TRUCO PAULISTA"
+    roomVm.v.modeDetail = (lobby.players // 2) .. " x " .. (lobby.players // 2)
+    rows.r0.c.sel.v.Value = "Truco Paulista"; summary.l0.v.Value = "Truco Paulista"
+    s5.v.Value = tostring(lobby.players); summary.l5.v.Value = tostring(lobby.players)
+    s6.v.Value = tostring(lobby.turnSeconds)
+    rows.r3.c.tog.v.On = lobby.spectators; summary.l3.v.Value = yes(lobby.spectators)
+    rows.r4.c.tog.v.On = lobby.seeCards; summary.l4.v.Value = yes(lobby.seeCards)
+    for i, ps in ipairs(states) do
+      local sl = slots["s" .. (i - 1)]
+      sl.v.Name = ps:GetPlayerName():ToString(); sl.v.Hidden = 0
+      sl.c.StatusTag.v.Status = lobby.ready[ps.PlayerId] and "PRONTO" or "NÃO PRONTO"
+    end
+  end
+
+  function ue.tick() ue.renderRoom(); M.advance(ue, 0.1) end
+  local P, wire, text64 = nil, require("cacheta.net.wire"), require("cacheta.net.text64")
+  local function asText(msg)
+    P = P or require("cacheta.ue.gamerefs").net.prefix
+    return P .. text64.encode(wire.encode(msg))
+  end
+  function ue.pickMode(name)
+    local k = ({ Cacheta = "mDomino", Truco = "mTruco", Capote = "mCapote", Sinuca = "mSinuca" })[name]
+    tiles[k].v.clicks = tiles[k].v.clicks + 1
+    ue.tick()
+  end
+  function ue.leaveRoom()
+    ue.first["CapoteLobbyGameState"] = nil; ue.first["CapoteLobbyGameMode"] = nil
+    ue.first["CapoteRiveFrontend"] = obj({})
+    ue.tick()
+  end
+  function ue.setReady(id, v) lobby.ready[id] = v; lobby.dirty = true end
+  function ue.hello(id, msg) net.fromGuest(id, asText(msg)) end
+  function ue.deliver(_, msg) net.fromHost(asText(msg), "Cacheta") end
+  function ue.lastSent(id)
+    for i = #net.sent, 1, -1 do
+      local x = net.sent[i]
+      if x.to == tostring(id) or (x.to == nil and not opts.host) then
+        P = P or require("cacheta.ue.gamerefs").net.prefix
+        return wire.decode(text64.decode(x.text:sub(#P + 1)))
+      end
+    end
+    return nil
+  end
+  local function rowOf(id) return rows[require("cacheta.ue.gamerefs").room.picker.rows[id]] end
+  ue.panel = {
+    visible = function(id) return rowOf(id).v.Hidden ~= 1 end,
+    label = function(id) return rowOf(id).v.Label end,
+    value = function(id) return rowOf(id).c.sel.v.Value end,
+    snapshot = function() return { rules = deepCopy(rulesVm), room = deepCopy(roomVm) } end,
+  }
+  ue.rows, ue.tiles, ue.summary, ue.roomVm, ue.rulesVm = rows, tiles, summary, roomVm, rulesVm
+  function ue.roomName() return roomVm.v.modeTitle end
+  function ue.rosterMark(id)
+    local nm = names[id] or ("P" .. id)
+    for i = 0, 5 do
+      local sl = slots["s" .. i]
+      if sl.v.Name == nm then
+        local st = sl.c.StatusTag.v.Status
+        if st == "PRONTO" or st == "NÃO PRONTO" then return nil end
+        return st
+      end
+    end
+    return nil
+  end
+  function ue.startBlocked() ue.renderRoom(); return roomVm.c.Start.v.Disabled end
+  function ue.noticeShown(text) return roomVm.v.Status == text end
+  function ue.panelShowsCacheta()
+    return rulesVm.v.dominoHidden == 0 and tiles.mDomino.v.State == "current" and roomVm.v.modeTitle == "CACHETA"
+  end
+  ue.renderRoom()
+  return ue
+end
+
 return M

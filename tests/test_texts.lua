@@ -66,3 +66,8 @@ t.test("online_texts_are_the_spec_copy", function()
   t.eq(texts.watchNextRound(), "Você assiste a partir da próxima rodada")
   t.eq(texts.withSeconds("Sua vez", 29), "Sua vez" .. config.HINT_SEP .. "29 s")
 end)
+
+t.test("room_card_texts", function()
+  t.eq(texts.modeTitle(), "CACHETA"); t.eq(texts.modeLine(), "2 ou 4 jogadores")
+  t.eq(texts.playersDetail(2), "2 jogadores"); t.eq(texts.playersDetail(4), "4 jogadores")
+end)

@@ -32,6 +32,10 @@ local ROOM_SETTINGS = {
   spectators = "Permitir espectadores", seeCards = "Espectadores veem as cartas",
 }
 function texts.modeName() return "Cacheta" end
+-- O cartão da Cacheta no seletor e no cartão da sala.
+function texts.modeTitle() return "CACHETA" end
+function texts.modeLine() return "2 ou 4 jogadores" end
+function texts.playersDetail(n) return n .. " jogadores" end
 function texts.roomSetting(id) return ROOM_SETTINGS[id] end
 function texts.variantOriginal() return "Original" end
 function texts.roomNamePrefix() return "Cacheta · " end

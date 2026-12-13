@@ -8,9 +8,12 @@ local game = require("cacheta.game")
 local menu = require("cacheta.ue.menu")
 local clock = require("cacheta.ue.clock")
 local consolekeys = require("cacheta.ue.consolekeys")
+local room = require("cacheta.ue.room")
 
 game.install()
 menu.install({ onPlay = function() game.start() end })
+-- Online (fase 3): a Cacheta no seletor e no painel das salas locais, e o canal entre os mods.
+room.install()
 
 -- Saída: qualquer troca de mapa com a partida na mesa (SAIR DA PARTIDA na pausa, o fim da partida ou
 -- o próprio jogo) para tudo antes de o mapa sair (gamerefs.leave = "loadmap", spike-fase2 Q12).
