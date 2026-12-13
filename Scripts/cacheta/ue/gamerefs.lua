@@ -154,4 +154,94 @@ g.sounds = {
 -- Q12: RegisterLoadMapPreHook dispara antes do mapa sair, e chamar a Unreal dentro dele funciona.
 g.leave = "loadmap"
 
+-- Fase 3 (spike-fase3, Tarefa 1): a sala local e a mesa online.
+-- A sala da Cacheta é uma sala LOCAL (o anfitrião é o servidor): na dedicada o Truco roda no servidor do jogo
+-- e o mod não para a partida nem passa mensagens. O painel é mexido pelas linhas do VM, não pelo catálogo.
+g.room = {
+  carrierMode = "Game.Mode.Truco",
+  -- ids do catálogo (rooms_form_rules), para os nomes; o mod lê e muda os valores pelo painel (abaixo)
+  settings = { variant = "Truco.Variant", players = "Truco.PlayerCount", turnSeconds = "Shared.TurnSeconds",
+               spectators = "Shared.AllowSpectators", seeCards = "Shared.SpectatorsSeeCards" },
+  hiddenSettings = { "Truco.TournamentMode", "Truco.BaralhoLimpo", "Truco.ResponseSeconds" },
+  playerChoices = { 2, 4 },
+  -- Criar a sala local: com EnabledChannels vazio (só na memória) IsDedicatedRoomCreationAvailable dá false
+  -- e o CRIAR BAR cai no caminho local (falta conferir o código do bar). Plano B, testado: abrir o lobby local.
+  create = {
+    settings = "/Script/Capote.Default__CapoteRoomServiceSettings", channels = "EnabledChannels",
+    library = "/Script/Capote.Default__CapoteRoomServiceLibrary", check = "IsDedicatedRoomCreationAvailable",
+    openLobby = "OpenDefaultLobbyWithTravelLoadingScreen", listen = true,
+    password = "/Script/Capote.Default__CapoteListenLobbyAccessSubsystem", setPassword = "SetHostedLobbyPassword",
+  },
+  -- Os lugares (CapoteEnvironmentInfo): todos têm a mesa do Truco; e0 (BAR da Copa) é evento escondido.
+  places = {
+    vm = "PlacesVM",
+    ids = { "Bar_Sunset", "Bar_Night", "Beach_Day", "Beach_Night" },
+    tiles = { Bar_Sunset = "c0", Bar_Night = "C1", Beach_Day = "C2", Beach_Night = "c3" },
+  },
+  -- O seletor (CUSTOMIZAR → MODOS, CapoteRiveRoom.RulesVM): o espaço do Dominó vira a Cacheta. Clique real sobe
+  -- mDomino.clicks e o jogo não faz nada; o mod marca State "current" na Cacheta e "idle" no Truco.
+  picker = {
+    vm = "RulesVM", slot = "mDomino", hiddenFlag = "dominoHidden", carrierTile = "mTruco",
+    tiles = { "mTruco", "mCapote", "mSinuca", "mBetejack" },
+    fields = { name = "Name", line = "line", photo = "photo", state = "State", art = "artHidden", clicks = "clicks" },
+    states = { current = "current", idle = "idle", locked = "locked" },
+    -- linhas do painel (RulesVM) e do cartão da sala (VM); o jogo reescreve modeDetail e r0.sel.Value a
+    -- cada mudança: o mod compara e regrava
+    rows = { ["Truco.Variant"] = "r0", ["Truco.TournamentMode"] = "r1", ["Truco.BaralhoLimpo"] = "R2",
+             ["Shared.AllowSpectators"] = "r3", ["Shared.SpectatorsSeeCards"] = "r4", ["Truco.PlayerCount"] = "r5",
+             ["Shared.TurnSeconds"] = "r6", ["Truco.ResponseSeconds"] = "r7" },
+    summary = { vm = "VM", title = "modeTitle", detail = "modeDetail",
+                rows = { ["Truco.Variant"] = "l0", ["Truco.TournamentMode"] = "l1", ["Truco.BaralhoLimpo"] = "l2",
+                         ["Shared.AllowSpectators"] = "l3", ["Shared.SpectatorsSeeCards"] = "l4",
+                         ["Truco.PlayerCount"] = "l5" } },
+    hidden = "Hidden", label = "Label", value = "sel.Value",
+    -- seletores respondem a contadores do VM (4 → 6 → 4; tempo 15/30/45/60 sem dar a volta);
+    -- os botões liga/desliga respondem a tog.On
+    next = "sel.nextClicks", prev = "sel.prevClicks", toggle = "tog.On",
+    tip = "tipText", footnote = "footnote",
+  },
+  -- Leitura dos valores no anfitrião, no lugar (sem GetConfig()): CapoteMatchConfigSubsystem.CurrentConfig.
+  -- "veem as cartas" vem do painel (IsSpectatorCardPrivacyEnabled não acompanha o botão).
+  values = {
+    subsystem = "CapoteMatchConfigSubsystem", config = "CurrentConfig",
+    players = "PlayerCount", turnSeconds = "PresetConfig.SecondsToPlay",
+    spectators = "LobbySettings.bAllowSpectators", seeCards = "r4",
+  },
+  -- A lista da sala (VM.Lineup.sN): o texto "sem o mod" vai em StatusTag.Status.
+  roster = { vm = "VM", list = "Lineup", slot = "s", count = 6, name = "Name", status = "StatusTag.Status",
+             bot = "bot", you = "you", organizer = "organizer" },
+  -- COMEÇAR (VM.Start) só liga com todos prontos: o anfitrião segura deixando quem bloqueia "não pronto".
+  -- Os botões da sala não respondem ao contador do VM (clique real).
+  start = { vm = "VM", button = "Start", disabled = "Disabled", badge = "badge", status = "Status",
+            gameState = "CapoteLobbyGameState", setReady = "SetTrucoLobbyPlayerReady", isReady = "IsLobbyPlayerReady" },
+  -- Sala local não tem nome nem código à mostra: o "nome" da Cacheta é o título do cartão da sala.
+  name = { vm = "VM", field = "modeTitle", barName = false },
+}
+
+g.online = {
+  gameMode = "CapoteTrucoGameMode", gameState = "CapoteTrucoGameState",
+  deck = "CapoteTrucoDeck",
+  -- Lugar → controle → PlayerState: gm:GetControllerForSeat(i) (bots: BP_TrucoAIController_C, PlayerId < 0).
+  seatController = "GetControllerForSeat",
+  -- Parar o Truco: no primeiro quadro em que o game mode novo existe (fase 0, sem cartas), desligar na
+  -- INSTÂNCIA. O CDO volta a true na viagem e o LoadMap não dispara (viagem sem recarregar o mapa).
+  freeze = {
+    flags = { bAutoStartFirstHand = false, bAutoAdvanceHands = false, bEnableTurnTimerForHumans = false },
+    phase = "CurrentPhase", idlePhase = 0,
+    endMatch = "EndMatch",
+  },
+  -- Face escondida: material dinâmico com o verso no lugar do atlas (o índice fora de 0–51 dá a volta).
+  hiddenFace = {
+    material = "MI_Card_Atlas_BeteJack", useAtlas = "UseAtlas", atlasParam = "Atlas Texture",
+    back = "/Game/0_Game/Textures/T_cardBack_Blue_02.T_cardBack_Blue_02",
+    atlas = "/Game/0_Game/Textures/Atlas_Betejack_2.Atlas_Betejack_2",
+  },
+  -- Relógio: um WBP_TurnTimer próprio na tela (o do WBP_MainHUD não aparece no Truco). O jogo não conta:
+  -- o mod chama UpdateTimer a cada segundo. Layout padrão: faixa no topo, como o do jogo.
+  timer = {
+    class = "/Game/0_Game/Shared/UI/HUD/WBP_TurnTimer.WBP_TurnTimer_C", zorder = 30,
+    show = "ShowTimer", update = "UpdateTimer", hide = "HideTimer",
+  },
+}
+
 return g

@@ -3,6 +3,7 @@
 #   powershell -File tools/input.ps1 -Action idle   (segundos desde a última tecla/mouse de qualquer um)
 #   powershell -File tools/input.ps1 -Action info
 #   powershell -File tools/input.ps1 -Action key -Key Space [-Mod Shift]
+#   powershell -File tools/input.ps1 -Action type -Key abc123   (letras minúsculas e números)
 #   powershell -File tools/input.ps1 -Action click -X 1280 -Y 720
 #   powershell -File tools/input.ps1 -Action drag -X 1200 -Y 1300 -X2 1400 -Y2 1300
 #   powershell -File tools/input.ps1 -Action down|move|up -X .. -Y ..   (passos de um arrasto)
@@ -28,9 +29,15 @@ public static class Inp {
   public struct RECT { public int L; public int T; public int R; public int B; }
 }
 "@
-$p = Get-Process -Name "Capote-Win64-Shipping" | Select-Object -First 1
-$h = $p.MainWindowHandle
-function Focus-Game { [Inp]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300 }
+$p = Get-Process -Name "Capote-Win64-Shipping" -ErrorAction SilentlyContinue | Select-Object -First 1
+$h = if ($p) { $p.MainWindowHandle } else { [IntPtr]::Zero }
+# Sem a janela do jogo, só "idle" roda: um clique ou tecla iria para a janela de outra pessoa.
+if ($Action -ne "idle" -and $h -eq [IntPtr]::Zero) { "RECUSADO: o jogo não está aberto"; exit 2 }
+# Se o jogo não ficar em primeiro plano, nada é enviado.
+function Focus-Game {
+  [Inp]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 300
+  if ([Inp]::GetForegroundWindow() -ne $h) { "RECUSADO: o jogo não ficou em primeiro plano"; exit 3 }
+}
 $vk = @{ F10 = 0x79; A = 0x41; D = 0x44; B = 0x42; Esc = 0x1B; Enter = 0x0D; E = 0x45; Space = 0x20; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; Shift = 0xA0 }
 $extended = @("Left", "Up", "Right", "Down")
 function Send-Key([string]$name, [bool]$down) {
@@ -83,6 +90,16 @@ switch ($Action) {
     [Inp]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250
     [Inp]::SetCursorPos($old.X, $old.Y) | Out-Null
     "arrasto de $X,$Y para $X2,$Y2 (cursor devolvido)"
+  }
+  # digita letras minúsculas e números (o campo já precisa estar em foco)
+  "type" {
+    Focus-Game
+    foreach ($ch in $Key.ToCharArray()) {
+      $v = [byte][char]::ToUpper($ch); $sc = [byte][Inp]::MapVirtualKey($v, 0)
+      [Inp]::keybd_event($v, $sc, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+      [Inp]::keybd_event($v, $sc, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+    }
+    "digitado: $($Key.Length) caracteres"
   }
   # passos de um arrasto, para depurar (o cursor NÃO volta: termine com -Action up)
   "down" { Focus-Game; $s = To-Screen $X $Y; [Inp]::SetCursorPos($s[0], $s[1]) | Out-Null; Start-Sleep -Milliseconds 150; [Inp]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); "botão apertado em $X,$Y" }

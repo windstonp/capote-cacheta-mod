@@ -27,3 +27,12 @@ t.test("gamerefs_has_every_decision", function()
   t.ok(oneOf(g.leave, { "loadmap", "watch" }), "leave")
   for _, k in ipairs({ "shuffle", "deal", "play" }) do t.ok(type(g.sounds[k]) == "string", "sounds." .. k) end
 end)
+
+t.test("online_refs_have_every_key_later_tasks_read", function()
+  local g = require("cacheta.ue.gamerefs")
+  for _, k in ipairs({ "carrierMode", "settings", "hiddenSettings", "playerChoices", "places", "picker", "roster", "start", "name" }) do
+    t.ok(g.room[k] ~= nil, "room." .. k)
+  end
+  for _, k in ipairs({ "gameMode", "deck", "freeze", "hiddenFace", "timer" }) do t.ok(g.online[k] ~= nil, "online." .. k) end
+  t.eq(g.room.playerChoices, { 2, 4 })
+end)
