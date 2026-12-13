@@ -41,6 +41,10 @@ function M.new()
   ue.events = {}
 
   package.loaded["cacheta.ue.log"] = function(msg) ue.logs[#ue.logs + 1] = tostring(msg) end
+  ue.logHas = function(text)
+    for _, l in ipairs(ue.logs) do if l:find(text, 1, true) then return true end end
+    return false
+  end
   package.loaded["cacheta.ue.clock"] = {
     start = function() end,
     after = function(seconds, fn) return s:after(seconds, fn) end,
@@ -248,6 +252,53 @@ function M.widgetLibrary(ue)
   wbl.SetInputMode_GameOnly = function(self) self.modes[#self.modes + 1] = "GameOnly" end
   ue.static["/Script/UMG.Default__WidgetBlueprintLibrary"] = wbl
   return wbl
+end
+
+-- A sala na rede (Tarefa 6): um PlayerController por jogador, com PlayerState.PlayerId.
+-- opts = { host = bool, me = id, guests = {id...} (no anfitrião), hostId = id (no convidado) }.
+-- ue.net.sent anota { fn, to, text, type } de cada RPC; fromGuest/fromHost disparam os ganchos.
+local function hookParam(v) return { get = function() return v end } end
+local function fstring(s) return { ToString = function() return s end } end
+
+function M.room(ue, opts)
+  local net = { sent = {}, pcs = {} }
+  ue.net = net
+  local function newPc(id, isLocal)
+    local ps = obj({ PlayerId = id })
+    local pc = obj({ PlayerState = ps })
+    pc.IsLocalController = function() return isLocal end
+    pc.HasAuthority = function() return opts.host == true end
+    pc.ClientMessage = function(_, text, ty)
+      net.sent[#net.sent + 1] = { fn = "ClientMessage", to = tostring(id), text = text, type = ty:ToString() }
+    end
+    pc.ServerExecRPC = function(_, text)
+      net.sent[#net.sent + 1] = { fn = "ServerExecRPC", text = text }
+    end
+    net.pcs[id] = pc
+    return pc
+  end
+  local list = { newPc(opts.me, true) }
+  if opts.host then
+    for _, id in ipairs(opts.guests or {}) do list[#list + 1] = newPc(id, false) end
+  end
+  ue.all["PlayerController"] = list
+  -- o lobby diz quem organiza (no convidado, o PlayerState do anfitrião existe sem o controle dele)
+  local hostState = opts.host and list[1].PlayerState or obj({ PlayerId = opts.hostId })
+  ue.first["CapoteLobbyGameState"] = obj({ LobbyHostPlayerState = hostState })
+  ue.first["PlayerController"] = list[#list] -- de propósito: o primeiro achado não é o local
+  net.playerState = function(id) return net.pcs[id] and net.pcs[id].PlayerState end
+  -- O gancho do ServerExecRPC, com o controle de quem mandou (no convidado, é o próprio).
+  net.fromGuest = function(id, text)
+    local pc = net.pcs[id] or net.pcs[opts.me]
+    local fn = ue.hooks["/Script/Engine.PlayerController:ServerExecRPC"]
+    if fn then fn(hookParam(pc), hookParam(fstring(text))) end
+  end
+  -- O gancho do ClientMessage (texto, tipo, duração) no controle local.
+  net.fromHost = function(text, ty)
+    local fn = ue.hooks["/Script/Engine.PlayerController:ClientMessage"]
+    if fn then fn(hookParam(net.pcs[opts.me]), hookParam(fstring(text)), hookParam(FName(ty)), hookParam(0)) end
+  end
+  return net
 end
 
 return M

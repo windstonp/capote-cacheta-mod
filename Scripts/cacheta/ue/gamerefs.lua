@@ -244,4 +244,17 @@ g.online = {
   },
 }
 
+-- O canal entre os mods (spike-fase3, Q10): a conexão da própria sala. Convidado → anfitrião pelo
+-- ServerExecRPC (no Shipping não faz nada no servidor), anfitrião → convidado pelo ClientMessage com o tipo
+-- "Cacheta" (nada aparece na tela). Ganchos leem o texto; quem é quem: PlayerState.PlayerId.
+g.net = {
+  kind = "rpc",
+  toHost = "ServerExecRPC", toGuest = "ClientMessage",
+  hookToHost = "/Script/Engine.PlayerController:ServerExecRPC",
+  hookToGuest = "/Script/Engine.PlayerController:ClientMessage",
+  channel = "Cacheta", prefix = "cacheta ",
+  playerId = "PlayerId", hostState = { gameState = "CapoteLobbyGameState", field = "LobbyHostPlayerState" },
+  pollSeconds = 0.05,
+}
+
 return g
