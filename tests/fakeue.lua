@@ -242,6 +242,11 @@ function M.widgetLibrary(ue)
     w.hideCount = 0
     w.ShowManilhas = function(me, tags, vira) me.shown = { tags = tags, vira = vira } end
     w.HideManilhas = function(me) me.hideCount = me.hideCount + 1 end
+    -- relógio de vez (WBP_TurnTimer): o que foi mostrado, cada número e quantas vezes sumiu
+    w.timer = { updates = {}, hidden = 0 }
+    w.ShowTimer = function(me, secs, msg) me.timer.shown = secs; me.timer.label = msg:ToString() end
+    w.UpdateTimer = function(me, secs) me.timer.updates[#me.timer.updates + 1] = secs end
+    w.HideTimer = function(me) me.timer.hidden = me.timer.hidden + 1 end
     for _, n in ipairs({ "ViraImage", "ManilhaImage0", "ManilhaImage1", "ManilhaImage2", "ManilhaImage3" }) do
       w[n] = obj({ SetBrushFromMaterial = function(img, mid) img.mid = mid end })
     end
@@ -517,6 +522,108 @@ function M.roomScreen(ue, opts)
     return rulesVm.v.dominoHidden == 0 and tiles.mDomino.v.State == "current" and roomVm.v.modeTitle == "CACHETA"
   end
   ue.renderRoom()
+  return ue
+end
+
+-- A mesa de uma partida do Truco numa sala (Tarefa 8). opts = { players = 4 | 2, mine = lugar (1..n) | nil,
+-- spectators = { PlayerId }, phase = 0 }. Lugar g = o g-ésimo da vez (GetControllerForSeat(g - 1)).
+-- O lugar 1 é o anfitrião (PlayerId 1); humanos têm PlayerId 1, 2, ...; bots, -1000, -999, ...
+-- opts.humans = quantos lugares são de gente (padrão: só o anfitrião e "mine").
+function M.trucoMatch(ue, opts)
+  local n = opts.players or 4
+  local spots4 = { vec(-100, 0, 0), vec(0, -100, 0), vec(100, 0, 0), vec(0, 100, 0) }
+  local spots = n == 2 and { vec(-100, 0, 0), vec(100, 0, 0) } or spots4
+  local humans = { [1] = true }
+  if opts.mine then humans[opts.mine] = true end
+  for g = 1, (opts.humans or 0) do humans[g] = true end
+  local states, controllers, pawns = {}, {}, {}
+  local nextBot = -1000
+  for g, p in ipairs(spots) do
+    local id
+    if humans[g] then id = g else id = nextBot; nextBot = nextBot + 1 end
+    local ps = obj({ PlayerId = id, SeatIndex = g - 1, bIsABot = not humans[g] })
+    ps.GetPlayerName = function() return fstring((humans[g] and "Gente" or "Bot") .. g) end
+    local mesh = obj({ GetSocketLocation = function() return vec(p.X, p.Y, p.Z + 150) end })
+    local pawn = obj({
+      looks = {}, Mesh = mesh, PlayerState = ps, spot = p,
+      BP_OnTrucoLookingAtHandChanged = function(self, on) self.looks[#self.looks + 1] = on end,
+      K2_GetActorLocation = function() return vec(p.X, p.Y, p.Z) end,
+      K2_GetActorRotation = function() return { Pitch = 0, Yaw = 0, Roll = 0 } end,
+    })
+    ps.PawnPrivate = pawn
+    local ctl = (g == opts.mine) and playerController() or obj({})
+    ctl.Pawn, ctl.PlayerState = pawn, ps
+    ctl.IsLocalController = function() return g == opts.mine end
+    states[#states + 1] = ps
+    controllers[g - 1] = ctl
+    pawns[g] = pawn
+  end
+  local watchers = {}
+  for _, id in ipairs(opts.spectators or {}) do
+    local ps = obj({ PlayerId = id, SeatIndex = 0, bIsABot = false })
+    ps.GetPlayerName = function() return fstring("Olho" .. id) end
+    states[#states + 1] = ps
+    watchers[#watchers + 1] = ps
+  end
+  local localPc = opts.mine and controllers[opts.mine - 1] or playerController()
+  if not opts.mine then localPc.IsLocalController = function() return true end end
+  ue.all["PlayerController"] = { localPc }
+  ue.first["PlayerController"] = localPc
+  ue.localPc = localPc
+
+  local deck = obj({
+    TableCenter = anchor(vec(0, 0, 80), 0),
+    StackAnchor = anchor(vec(12, -2, 80), 0),
+    DiscardAnchor = anchor(vec(14, 4, 80), -30),
+    ViraAnchor = anchor(vec(17, -2, 79.5), 0),
+  })
+  local seatStates = {}
+  for g = 1, n do seatStates[g] = { SeatIndex = g - 1, TeamIndex = (g - 1) % 2 } end
+  local gm = obj({
+    TrucoDeck = deck, bAutoStartFirstHand = true, bAutoAdvanceHands = true, bEnableTurnTimerForHumans = true,
+    SeatStates = fakeArray(seatStates), ended = {},
+    EndMatch = function(self, team) self.ended[#self.ended + 1] = team end,
+    GetSeatCount = function() return n end,
+    GetControllerForSeat = function(_, i) return controllers[i] end,
+    GetAddress = function() return 7001 end,
+  })
+  local world = obj({
+    SpawnActor = function(_, cls, loc, rot)
+      local a = obj({ class = cls, loc = loc, rot = rot })
+      a.K2_DestroyActor = function(self) self.valid = false end
+      return a
+    end,
+  })
+  local gs = obj({ CurrentPhase = opts.phase or 0, PlayerArray = fakeArray(states), GetAddress = function() return 7002 end,
+                   GetWorld = function() return world end })
+  ue.first["CapoteTrucoGameMode"] = gm
+  ue.first["CapoteTrucoGameState"] = gs
+  ue.first["CapoteTrucoDeck"] = deck
+  ue.gm, ue.gs, ue.deck, ue.pawns = gm, gs, deck, pawns
+  ue.clock = { advance = function(seconds) M.advance(ue, seconds) end }
+  function ue.tick() M.advance(ue, 0.05) end
+  function ue.isFrozen()
+    return gm.bAutoStartFirstHand == false and gm.bAutoAdvanceHands == false and gm.bEnableTurnTimerForHumans == false
+  end
+  function ue.pawnFacing(pawn)
+    for _, other in pairs(pawns) do
+      if other.spot.X == -pawn.spot.X and other.spot.Y == -pawn.spot.Y then return other end
+    end
+  end
+  function ue.dropPlayer(g) pawns[g].PlayerState.valid = false end
+  function ue.dropSpectator(id)
+    for _, ps in ipairs(watchers) do if ps.PlayerId == id then ps.valid = false end end
+  end
+  function ue.tableGone()
+    gs.valid, gm.valid = false, false
+    ue.first["CapoteTrucoGameState"], ue.first["CapoteTrucoGameMode"] = nil, nil
+  end
+  function ue.spectatorCameraLoc()
+    local cam = require("cacheta.ue.gamerefs").online.spectatorCamera
+    local head = pawns[1].spot
+    local len = math.sqrt(head.X * head.X + head.Y * head.Y)
+    return { X = head.X / len * cam.back, Y = head.Y / len * cam.back, Z = 80 + cam.lift }
+  end
   return ue
 end
 

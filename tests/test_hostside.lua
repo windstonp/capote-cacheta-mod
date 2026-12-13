@@ -24,6 +24,7 @@ local function fakeDirector()
   local d = { calls = {} }
   function d:playerDraw(seat, pile) table.insert(self.calls, { "playerDraw", seat, pile }) return true end
   function d:playerDiscard(seat, id) table.insert(self.calls, { "playerDiscard", seat, id }) return true end
+  function d:playerBater(seat) table.insert(self.calls, { "playerBater", seat }) return true end
   return d
 end
 
@@ -128,4 +129,11 @@ t.test("wait_ready_times_out_with_the_missing", function()
   host:receive("B", { t = "ready" }); fire()
   t.eq(got, { "S" })
   host:receive("S", { t = "ready" }); t.eq(calls, 1)
+end)
+
+t.test("a_guest_can_bater_without_a_discard", function()
+  local _, host = startRound({ extra = { { "S", nil, false } } }); local d = fakeDirector(); host:bind(d)
+  host:receive("B", { t = "act", k = "bater" })
+  host:receive("S", { t = "act", k = "bater" })
+  t.eq(d.calls, { { "playerBater", 2 } })
 end)

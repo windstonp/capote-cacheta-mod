@@ -15,6 +15,8 @@ end
 function texts.cantDiscardLixo() return "Essa carta veio do lixo: descarte outra" end
 function texts.cantBater() return "Ainda não dá para bater" end
 function texts.turnOf(name) return "Vez de " .. name end
+-- Rótulo do relógio de vez na sua vez.
+function texts.yourTurn() return "Sua vez" end
 function texts.batida(name, livesLost)
   return (name or "Você") .. " bateu! Os outros perdem " .. texts.lives(livesLost)
 end

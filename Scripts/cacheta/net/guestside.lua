@@ -167,5 +167,6 @@ end
 function Guestside:draw(pile) self.send(self.host, { t = "act", k = "draw", pile = pile }) end
 function Guestside:discard(wireId) self.send(self.host, { t = "act", k = "discard", id = wireId }) end
 function Guestside:ready() self.send(self.host, { t = "ready" }) end
+function Guestside:bater() self.send(self.host, { t = "act", k = "bater" }) end
 
 return Guestside

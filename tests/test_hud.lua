@@ -221,3 +221,67 @@ t.test("without_the_panel_the_coringa_is_not_shown", function()
   local _, _, hud = panelWorld(false)
   t.eq(hud.coringa({ rank = 9, suit = "C" }, 10), false)
 end)
+
+-- Relógio de vez (Tarefa 8): o WBP_TurnTimer do jogo, contado pelo mod a cada segundo; sem ele, a linha
+-- de status conta.
+local texts = require("cacheta.texts")
+
+local function timerWorld(works)
+  local ue, _, wbl, hud = setup()
+  local gamerefs = require("cacheta.ue.gamerefs")
+  if works then ue.static[gamerefs.online.timer.class] = fakeue.obj({}) end
+  ue.wbl = wbl
+  ue.clock = { advance = function(s) fakeue.advance(ue, s) end }
+  function ue.timerWidget()
+    for _, w in ipairs(wbl.created) do if w.class == ue.static[gamerefs.online.timer.class] then return w end end
+  end
+  function ue.statusText() return wbl.created[1].text end
+  return ue, hud
+end
+
+t.test("the_timer_uses_the_games_turn_timer", function()
+  local ue, hud = timerWorld(true)
+  t.eq(hud.timer(30, "Sua vez"), true)
+  local w = ue.timerWidget()
+  t.eq(w.timer.shown, 30); t.eq(w.timer.label, "Sua vez"); t.eq(w.inViewport, true)
+  t.eq(w.z, require("cacheta.ue.gamerefs").online.timer.zorder)
+  hud.timer(nil); t.eq(w.timer.hidden, 1)
+end)
+
+t.test("the_mod_counts_the_timer_down_each_second_and_stops_at_zero", function()
+  local ue, hud = timerWorld(true)
+  hud.timer(3, "Sua vez"); local w = ue.timerWidget()
+  ue.clock.advance(1.01); t.eq(w.timer.updates, { 2 })
+  ue.clock.advance(5); t.eq(w.timer.updates, { 2, 1, 0 })
+end)
+
+t.test("a_new_timer_restarts_the_count_on_the_same_widget", function()
+  local ue, hud = timerWorld(true)
+  hud.timer(30, "Sua vez"); ue.clock.advance(1.01)
+  hud.timer(15, "Vez de Zé"); ue.clock.advance(1.01)
+  local w = ue.timerWidget()
+  t.eq(w.timer.shown, 15); t.eq(w.timer.updates, { 29, 14 })
+  local n = 0
+  for _, x in ipairs(ue.wbl.created) do if x == w then n = n + 1 end end
+  t.eq(n, 1)
+end)
+
+t.test("a_hidden_timer_stops_counting", function()
+  local ue, hud = timerWorld(true)
+  hud.timer(30, "Sua vez"); hud.timer(nil); ue.clock.advance(3)
+  t.eq(ue.timerWidget().timer.updates, {})
+end)
+
+t.test("without_the_turn_timer_the_status_counts", function()
+  local ue, hud = timerWorld(false); hud.status("Sua vez"); t.eq(hud.timer(30), false)
+  ue.clock.advance(1.01); t.eq(ue.statusText(), texts.withSeconds("Sua vez", 29))
+  hud.status("Vez de Zé"); t.eq(ue.statusText(), texts.withSeconds("Vez de Zé", 29))
+  hud.timer(nil); t.eq(ue.statusText(), "Vez de Zé")
+end)
+
+t.test("clear_removes_the_timer", function()
+  local ue, hud = timerWorld(true)
+  hud.timer(30, "Sua vez"); local w = ue.timerWidget()
+  hud.clear(); t.eq(w.removed, true)
+  ue.clock.advance(2); t.eq(w.timer.updates, {})
+end)

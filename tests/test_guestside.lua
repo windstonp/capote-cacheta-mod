@@ -98,3 +98,10 @@ t.test("actions_are_sent_to_the_host", function()
   g:draw("lixo"); g:discard(40); g:ready()
   t.eq(out, { { "H", { t = "act", k = "draw", pile = "lixo" } }, { "H", { t = "act", k = "discard", id = 40 } }, { "H", { t = "ready" } } })
 end)
+
+t.test("bater_is_sent_to_the_host", function()
+  local out = {}
+  local g = Guestside.new({ host = "H", send = function(p, m) out[#out + 1] = { p, m } end })
+  g:bater()
+  t.eq(out, { { "H", { t = "act", k = "bater" } } })
+end)

@@ -20,6 +20,7 @@
 local log = require("cacheta.ue.log")
 local gamerefs = require("cacheta.ue.gamerefs")
 local clock = require("cacheta.ue.clock")
+local tablegeom = require("cacheta.ue.tablegeom")
 
 local host = {}
 
@@ -29,12 +30,6 @@ local SEATS = 4
 local POLL_MS = 300
 local SETTLE_TICKS = 4          -- ~1,2 s com tudo pronto antes de assumir a mesa
 local TIMEOUT_TICKS = 200       -- ~60 s
-local TABLE_LIFT = 0.3
--- Jogos abertos no fim da rodada: a partir do centro, para o lado oposto ao do monte.
-local MELD_AWAY = 9
--- Lixo: ao lado do monte, do lado oposto ao da vira (a DiscardAnchor do Truco fica atrás do monte e
--- o esconde de quem joga; captura f2_t4_top). A carta girada (-30°) não encosta no monte a 8,5 cm.
-local LIXO_SIDE = 8.5
 -- A câmera é a do seu personagem (gamerefs.camera = "pawn"), presa à cabeça e girada pela
 -- ControlRotation: o mouse olha em volta, como no Truco. Começa olhando o centro da mesa.
 
@@ -53,10 +48,6 @@ end
 -- O game mode é o da mesa do bar (a viagem pode parar em outro mapa, como o menu).
 local function atTableMap(gm)
   return valid(gm) and worldName(gm):find(TABLE_WORLD, 1, true) ~= nil
-end
-
-local function xf(loc, rot)
-  return { loc = { X = loc.X, Y = loc.Y, Z = loc.Z }, rot = { Pitch = rot.Pitch, Yaw = rot.Yaw, Roll = rot.Roll } }
 end
 
 -- Menu de pausa do Capote aberto (ele não pausa o mundo: IsGamePaused fica falso). O widget
@@ -146,7 +137,7 @@ local function swallowContext()
   return imc
 end
 
-local function trucoKeysOff()
+function host.trucoKeysOff()
   local sub = inputSubsystem()
   if not sub then return end
   local imc = StaticFindObject(gamerefs.trucoContext.path)
@@ -164,7 +155,7 @@ local function trucoKeysOff()
 end
 
 -- O inverso da entrada: o IMC_Truco volta, com a prioridade que tinha, e depois o contexto sai.
-local function trucoKeysBack()
+function host.trucoKeysBack()
   local sub = inputSubsystem()
   if keysOff.trucoPriority ~= nil then
     local priority = keysOff.trucoPriority
@@ -246,7 +237,7 @@ end
 -- Devolve as teclas do Truco e o passo do tutorial, e tira a cortina. Pode ser chamado mais de uma vez.
 function host.release()
   leave.armed = false
-  trucoKeysBack()
+  host.trucoKeysBack()
   unlockTutorial()
   curtainDown()
 end
@@ -266,68 +257,14 @@ local function allSeated(gm)
   return true
 end
 
-local function anchorXf(comp) return xf(comp:K2_GetComponentLocation(), comp:K2_GetComponentRotation()) end
-
-local function lixoBeside(monte, vira, rot)
-  local vx, vy = vira.loc.X - monte.loc.X, vira.loc.Y - monte.loc.Y
-  local vl = math.sqrt(vx * vx + vy * vy)
-  if vl < 1e-3 then vx, vy, vl = -1, 0, 1 end
-  return {
-    loc = { X = monte.loc.X - vx / vl * LIXO_SIDE, Y = monte.loc.Y - vy / vl * LIXO_SIDE, Z = monte.loc.Z },
-    rot = rot,
-  }
-end
-
 local function build(gm)
-  local deck = gm.TrucoDeck
-  local center = deck.TableCenter:K2_GetComponentLocation()
-  local monte, vira = anchorXf(deck.StackAnchor), anchorXf(deck.ViraAnchor)
-  local seats = {}
-  for i = 0, SEATS - 1 do
-    local pawn = gm:GetControllerForSeat(i).Pawn
-    local ps = pawn.PlayerState
-    seats[i + 1] = {
-      xf = xf(pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation()),
-      mesh = pawn.Mesh,
-      name = valid(ps) and ps:GetPlayerName():ToString() or nil,
-      pawn = pawn,
-    }
-  end
-
-  -- direção de quem está no assento 1 para o centro
-  local me = seats[1].pawn.Mesh:GetSocketLocation(FName("head"))
-  local dx, dy = center.X - me.X, center.Y - me.Y
-  local len = math.sqrt(dx * dx + dy * dy)
-  dx, dy = dx / len, dy / len
-  -- comprimento da carta (Y local) ao longo da visão; +90 deixa o topo da face virado para longe de você
-  local yaw = math.deg(math.atan(dy, dx)) + 90
-  local centerXf = { loc = { X = center.X, Y = center.Y, Z = center.Z + TABLE_LIFT }, rot = { Pitch = 0, Yaw = yaw, Roll = 0 } }
-  local stack = deck.StackAnchor:K2_GetComponentLocation()
-  local ax, ay = center.X - stack.X, center.Y - stack.Y
-  local al = math.sqrt(ax * ax + ay * ay)
-  if al < 1e-3 then ax, ay, al = 0, 0, 1 end
-  local meldArea = {
-    loc = { X = centerXf.loc.X + ax / al * MELD_AWAY, Y = centerXf.loc.Y + ay / al * MELD_AWAY, Z = centerXf.loc.Z },
-    rot = centerXf.rot,
-  }
-
-  local camLoc = { X = me.X, Y = me.Y, Z = me.Z }
-  local camRot = { Pitch = gamerefs.cameraPitch, Yaw = math.deg(math.atan(dy, dx)), Roll = 0 }
-
-  return {
-    seats = seats,
-    center = centerXf,
-    meldArea = meldArea,
-    monte = monte,
-    vira = vira,
-    lixo = lixoBeside(monte, vira, anchorXf(deck.DiscardAnchor).rot),
-    deck = deck,
-    cameraXf = function() return { loc = camLoc, rot = camRot } end,
-  }, camRot
+  local pawns = {}
+  for i = 0, SEATS - 1 do pawns[i + 1] = gm:GetControllerForSeat(i).Pawn end
+  return tablegeom.build(gm.TrucoDeck, pawns)
 end
 
 -- Todos sentados com as cartas na mesa, como no Truco (gamerefs.cardsPose).
-local function takeCardsPose(tbl)
+function host.takeCardsPose(tbl)
   local field, value = gamerefs.cardsPose.field, gamerefs.cardsPose.value
   state.poses = {}
   for _, seat in ipairs(tbl.seats) do
@@ -397,9 +334,9 @@ function host.enter(onReady, onFail)
       if readyTicks >= SETTLE_TICKS then
         state.entering = false
         host.hideTruco()
-        trucoKeysOff()
+        host.trucoKeysOff()
         local tbl, camRot = build(gm)
-        takeCardsPose(tbl)
+        host.takeCardsPose(tbl)
         takeSeatView(gm, camRot)
         state.tbl, state.gm = tbl, gm
         leave.armed = leave.fn ~= nil

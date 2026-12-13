@@ -83,9 +83,38 @@ local function cardClass()
   return cls
 end
 
+-- No convidado não há game mode: o mundo vem do estado do jogo.
 local function world()
-  local gm = FindFirstOf("GameModeBase")
-  return gm:GetWorld()
+  local holder = FindFirstOf("GameModeBase")
+  if not valid(holder) then holder = FindFirstOf("GameStateBase") end
+  return holder:GetWorld()
+end
+
+-- Face escondida (gamerefs.online.hiddenFace, spike-fase3 Q8): um material dinâmico com o verso no lugar
+-- do atlas mostra o verso dos dois lados; revelar devolve o atlas e o índice. card.rank == nil = escondida.
+local function texture(path)
+  local tex = StaticFindObject(path)
+  if not valid(tex) and LoadAsset then
+    local loaded = LoadAsset(path)
+    tex = valid(loaded) and loaded or StaticFindObject(path)
+  end
+  return tex
+end
+
+local function applyFace(e)
+  local H = gamerefs.online.hiddenFace
+  local mesh = e.actor.CardMesh
+  if e.card.rank == nil then
+    if not valid(e.mid) then e.mid = mesh:CreateDynamicMaterialInstance(0, nil, FName("Cacheta_Hidden")) end
+    e.mid:SetScalarParameterValue(FName(H.useAtlas), 0)
+    e.mid:SetTextureParameterValue(FName(H.atlasParam), texture(H.back))
+    return
+  end
+  if valid(e.mid) then
+    e.mid:SetScalarParameterValue(FName(H.useAtlas), 1)
+    e.mid:SetTextureParameterValue(FName(H.atlasParam), texture(H.atlas))
+  end
+  mesh:SetCustomPrimitiveDataFloat(0, cards.atlasIndex(e.card))
 end
 
 local function spawnCard()
@@ -102,12 +131,21 @@ function cardview.actorOf(card)
   if e and valid(e.actor) then return e.actor end
   local a = spawnCard()
   local mesh = a.CardMesh
-  mesh:SetCustomPrimitiveDataFloat(0, cards.atlasIndex(card))
   mesh:SetCollisionEnabled(QUERY_ONLY)
   mesh:SetCollisionResponseToChannel(ECC_VISIBILITY, ECR_BLOCK)
   pool[card.id] = { actor = a, card = card, faceUp = false }
+  applyFace(pool[card.id])
   return a
 end
+
+-- A carta passou a ter face (ou a perdeu): o ator mostra o que card diz.
+function cardview.setFace(card)
+  local e = pool[card.id]
+  if not (e and valid(e.actor)) then return end
+  e.card = card
+  applyFace(e)
+end
+
 
 -- Ator já criado para a carta, sem criar um novo (nil se não houver).
 function cardview.existing(card)
@@ -138,6 +176,19 @@ local function stopTween(id)
   local h = tweens[id]
   if h then clock.cancel(h) end
   tweens[id] = nil
+end
+
+-- A carta mudou de id (o monte do convidado é de provisórias): o ator vai junto. Um ator que já tinha o
+-- id novo sai.
+function cardview.rename(fromId, toId)
+  if fromId == toId then return end
+  local e = pool[fromId]
+  if not e then return end
+  local old = pool[toId]
+  if old and valid(old.actor) and old.actor ~= e.actor then old.actor:K2_DestroyActor() end
+  pool[toId], pool[fromId] = e, nil
+  stopTween(fromId) -- a animação confere o id dela; a próxima parte de onde a carta está
+  stopTween(toId)
 end
 
 local function v3(v) return { X = v.X, Y = v.Y, Z = v.Z } end

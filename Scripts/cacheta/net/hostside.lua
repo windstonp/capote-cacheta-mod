@@ -178,6 +178,8 @@ function Hostside:receive(peer, msg)
   elseif msg.k == "discard" and math.type(msg.id) == "integer" then
     local real = self.toReal[msg.id]
     if real then self.director:playerDiscard(w.seat, real) end
+  elseif msg.k == "bater" then
+    self.director:playerBater(w.seat)
   end
 end
 

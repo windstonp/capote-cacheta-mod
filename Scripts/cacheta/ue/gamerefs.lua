@@ -242,6 +242,13 @@ g.online = {
     class = "/Game/0_Game/Shared/UI/HUD/WBP_TurnTimer.WBP_TurnTimer_C", zorder = 30,
     show = "ShowTimer", update = "UpdateTimer", hide = "HideTimer",
   },
+  -- Lugares no convidado (sem game mode): GameState.PlayerArray, PlayerState.SeatIndex (0 = o primeiro da
+  -- vez) e o personagem em PawnPrivate. Com a ordem do anfitrião (PlayerIds), ela vale.
+  playerSeat = "SeatIndex", playerPawn = "PawnPrivate", bot = "bIsABot",
+  -- Vista de quem assiste: atrás do primeiro lugar, acima da mesa (a confirmar com dois PCs, Tarefa 9).
+  spectatorCamera = { back = 90, lift = 120, pitch = -45 },
+  -- Mudanças de lugar (saída de quem estava na mesa) e fim do mapa: conferidos a cada 500 ms.
+  pollSeconds = 0.5,
 }
 
 -- O canal entre os mods (spike-fase3, Q10): a conexão da própria sala. Convidado → anfitrião pelo

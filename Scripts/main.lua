@@ -12,8 +12,10 @@ local room = require("cacheta.ue.room")
 
 game.install()
 menu.install({ onPlay = function() game.start() end })
--- Online (fase 3): a Cacheta no seletor e no painel das salas locais, e o canal entre os mods.
+-- Online (fase 3): a Cacheta no seletor e no painel das salas locais, e o canal entre os mods; na mesa do
+-- Truco da sala, o anfitrião para o Truco no primeiro quadro e começa a Cacheta (o convidado, com o "start").
 room.install()
+game.watchOnline()
 
 -- Saída: qualquer troca de mapa com a partida na mesa (SAIR DA PARTIDA na pausa, o fim da partida ou
 -- o próprio jogo) para tudo antes de o mapa sair (gamerefs.leave = "loadmap", spike-fase2 Q12).

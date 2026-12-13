@@ -198,6 +198,7 @@ end
 function View:roundStarted(round, match)
   self.token = self.token + 1
   self.round = round
+  if type(match) == "table" then self.match = match end
   self.focused, self.focusedPile = nil, nil
   self:showAura()
   self.humanOrder = {}
@@ -319,6 +320,22 @@ function View:roundEnded(result, match)
   end
   log("rodada: " .. (result.ten and "batida de 10" or "batida") .. " do assento " .. tostring(result.seat))
   return ROUND_END
+end
+
+-- Online (Tarefa 8) -------------------------------------------------------------------
+
+-- A carta ganhou (ou perdeu) a face: no convidado, as dos outros chegam sem face.
+function View:reveal(card) cardview.setFace(card) end
+
+-- A carta mudou de id (as provisórias do monte do convidado ganham o id da rede ao serem compradas).
+function View:rename(fromId, toId) cardview.rename(fromId, toId) end
+
+-- O relógio da vez de um humano (seconds = nil: some). Na sua vez, "Sua vez"; na dos outros, o nome.
+function View:turnTimer(seat, seconds)
+  if not seconds then hud.timer(nil); return end
+  local p = self.match and self.match.players and self.match.players[seat]
+  local label = seat == self.humanSeat and texts.yourTurn() or texts.turnOf(p and p.name or "?")
+  hud.timer(seconds, label)
 end
 
 function View:matchOver(winnerSeat, match)

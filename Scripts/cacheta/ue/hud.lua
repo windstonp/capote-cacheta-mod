@@ -45,10 +45,19 @@ local function setBool(vm, k, v) try("plaquinha " .. k, function() vm:SetBoolVal
 
 -- Linhas -----------------------------------------------------------------------------------------
 
+-- O controle dono dos widgets: o local (no convidado não há game mode) ou o do assento 0 da mesa offline.
+local function ownerPc()
+  for _, c in ipairs(FindAllOf("PlayerController") or {}) do
+    local ok, mine = pcall(function() return c:IsLocalController() end)
+    if valid(c) and ok and mine then return c end
+  end
+  local gm = FindFirstOf("CapoteTrucoGameMode")
+  return valid(gm) and gm:GetControllerForSeat(0) or nil
+end
+
 local function makeLines()
   local f = F()
-  local gm = FindFirstOf("CapoteTrucoGameMode")
-  local pc = valid(gm) and gm:GetControllerForSeat(0) or nil
+  local pc = ownerPc()
   local cls = StaticFindObject(gamerefs.hud.class)
   if not valid(cls) and LoadAsset then cls = LoadAsset(gamerefs.hud.class) end
   local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
@@ -243,7 +252,80 @@ function hud.init(tbl)
   placeTags(tbl)
 end
 
-function hud.status(text) setLine("status", text) end
+-- Relógio de vez (Tarefa 8; spike-fase3 Q7): um WBP_TurnTimer próprio, criado uma vez; o jogo não conta, o
+-- mod chama UpdateTimer a cada segundo. Sem o widget, a linha de status ganha os segundos.
+local timer = { widget = nil, gen = 0, left = nil, base = nil, usingStatus = false }
+
+local function timerWidget()
+  if valid(timer.widget) then return timer.widget end
+  local T = gamerefs.online.timer
+  local cls = StaticFindObject(T.class)
+  if not valid(cls) and LoadAsset then
+    local ok, loaded = pcall(LoadAsset, T.class)
+    cls = ok and valid(loaded) and loaded or StaticFindObject(T.class)
+  end
+  local pc = ownerPc()
+  local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+  if not (valid(cls) and valid(pc) and valid(wbl)) then return nil end
+  try("relógio", function()
+    local w = wbl:Create(pc, cls, pc)
+    w:AddToViewport(T.zorder)
+    timer.widget = w
+  end)
+  return valid(timer.widget) and timer.widget or nil
+end
+
+local function statusWithSeconds()
+  local base = timer.base or ""
+  if timer.usingStatus and timer.left then return texts.withSeconds(base, timer.left) end
+  return base
+end
+
+function hud.status(text)
+  timer.base = text
+  setLine("status", statusWithSeconds())
+end
+
+-- Mostra o relógio com seconds (e o rótulo), contando um por segundo até 0; nil esconde.
+-- true se o relógio do jogo está na tela; false se a contagem foi para a linha de status.
+function hud.timer(seconds, label)
+  timer.gen = timer.gen + 1
+  if not seconds then
+    timer.left = nil
+    if timer.usingStatus then
+      timer.usingStatus = false
+      setLine("status", statusWithSeconds())
+    elseif valid(timer.widget) then
+      try("relógio", function() timer.widget[gamerefs.online.timer.hide](timer.widget) end)
+    end
+    return valid(timer.widget)
+  end
+  local T = gamerefs.online.timer
+  local w = timerWidget()
+  timer.left = seconds
+  local shown = false
+  if w then
+    shown = try("relógio", function() w[T.show](w, seconds, FText(label or "")) end)
+  end
+  timer.usingStatus = not shown
+  if timer.usingStatus then setLine("status", statusWithSeconds()) end
+  local gen, t0 = timer.gen, nil
+  clock.every(function(now)
+    if timer.gen ~= gen then return true end
+    t0 = t0 or now
+    local left = math.max(0, seconds - math.floor(now - t0 + 1e-6))
+    if left ~= timer.left then
+      timer.left = left
+      if timer.usingStatus then
+        setLine("status", statusWithSeconds())
+      elseif valid(timer.widget) then
+        try("relógio", function() timer.widget[T.update](timer.widget, left) end)
+      end
+    end
+    return left <= 0
+  end)
+  return shown
+end
 function hud.hint(text) setLine("hint", text) end
 
 -- O aviso fica NOTICE_SECONDS e some; um aviso novo conta do zero.
@@ -273,6 +355,9 @@ end
 
 function hud.clear()
   state.notice = state.notice + 1
+  timer.gen, timer.left, timer.base, timer.usingStatus = timer.gen + 1, nil, nil, false
+  if valid(timer.widget) then try("relógio", function() timer.widget:RemoveFromParent() end) end
+  timer.widget = nil
   if valid(state.panel) then try("coringa", function() state.panel:RemoveFromParent() end) end
   state.panel = nil
   for _, w in pairs(state.lines) do

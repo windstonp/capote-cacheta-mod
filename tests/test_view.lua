@@ -176,3 +176,76 @@ t.test("status_names_the_coringa_only_without_the_panel", function()
     t.eq(h.statuses[#h.statuses], "Rodada empatada")
   end
 end)
+
+-- Online (Tarefa 8): cartas sem face (de outros, no convidado), ids que mudam e o relógio de vez.
+local cards = require("cacheta.cards")
+local texts = require("cacheta.texts")
+
+local function onlineView(humanSeat)
+  fakeue.new()
+  local fake = { faces = {}, actors = {}, timers = {}, labels = {} }
+  local made = 0
+  local function touch(card)
+    if not fake.actors[card.id] then made = made + 1; fake.actors[card.id] = { n = made } end
+    fake.faces[card.id] = card.rank and cards.atlasIndex(card) or "verso"
+  end
+  package.loaded["cacheta.ue.cardview"] = {
+    place = touch, hold = touch, aura = function() end,
+    setFace = function(card) fake.faces[card.id] = card.rank and cards.atlasIndex(card) or "verso" end,
+    rename = function(from, to) fake.actors[to], fake.actors[from] = fake.actors[from], nil; fake.faces[to], fake.faces[from] = fake.faces[from], nil end,
+  }
+  package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
+  local h = setmetatable({
+    timer = function(secs, label) fake.timers[#fake.timers + 1] = secs or "fora"; fake.labels[#fake.labels + 1] = label; return true end,
+  }, { __index = function() return function() end end })
+  package.loaded["cacheta.ue.hud"] = h
+  package.loaded["cacheta.ue.view"] = nil
+  local s = scheduler.new()
+  local View = require("cacheta.ue.view")
+  local seats = {}
+  for i = 1, 4 do seats[i] = { mesh = {} } end
+  local v = View.new({ monte = "monte", vira = "vira", lixo = "lixo", seats = seats }, {
+    after = function(secs, fn) s:after(secs, fn) end, humanSeat = humanSeat,
+  })
+  local function run(secs) local now = s.now or 0; for _ = 1, secs * 60 do now = now + FRAME; s:step(now) end end
+  return v, fake, run
+end
+
+-- Uma rodada como o convidado a vê: as mãos de quem está em hidden sem face; o monte, provisórias -1, -2...
+local function publicRound(opts)
+  local id, round = 0, { seats = { 1, 2, 3, 4 }, hands = {}, monte = {}, lixo = {}, turn = 1, coringaRank = 3 }
+  for s = 1, 4 do
+    round.hands[s] = {}
+    for _ = 1, 9 do
+      id = id + 1
+      round.hands[s][#round.hands[s] + 1] = (opts.hidden or {})[s] and { id = id } or { id = id, rank = (id % 13) + 1, suit = "H" }
+    end
+  end
+  id = id + 1; round.vira = { id = id, rank = 2, suit = "S" }
+  for k = 1, (opts.monte or 0) do round.monte[k] = { id = -k } end
+  return round
+end
+
+local function fakeMatch()
+  return { players = { { name = "Você" }, { name = "Zé" }, { name = "Bete" }, { name = "Menor" } }, lives = { 5, 5, 5, 5 } }
+end
+
+t.test("hidden_cards_get_the_hidden_face_and_reveal_sets_the_real_one", function()
+  local v, fake = onlineView(1)
+  local r = publicRound({ hidden = { [2] = true } }); v:roundStarted(r, fakeMatch())
+  local hid = r.hands[2][1].id
+  t.eq(fake.faces[hid], "verso")
+  v:reveal({ id = hid, rank = 7, suit = "H" }); t.eq(fake.faces[hid], cards.atlasIndex({ rank = 7, suit = "H" }))
+end)
+
+t.test("rename_moves_the_actor_to_the_new_id", function()
+  local v, fake = onlineView(1); v:roundStarted(publicRound({ monte = 3 }), fakeMatch())
+  local actor = fake.actors[-1]; v:rename(-1, 40); t.eq(fake.actors[40], actor); t.eq(fake.actors[-1], nil)
+end)
+
+t.test("turn_timer_reaches_the_hud", function()
+  local v, fake = onlineView(1); v:roundStarted(publicRound({}), fakeMatch())
+  v:turnTimer(1, 30); t.eq(fake.timers, { 30 }); t.eq(fake.labels[1], texts.yourTurn())
+  v:turnTimer(2, 15); t.eq(fake.labels[2], texts.turnOf("Zé"))
+  v:turnTimer(3, nil); t.eq(fake.timers, { 30, 15, "fora" })
+end)
