@@ -1,6 +1,6 @@
 # Empacota o mod para outro PC: dist/Cacheta-mod.zip, para extrair na pasta Win64 do jogo.
-# Leva o UE4SS deste PC (dwmapi.dll, UE4SS.dll e o .ini), um mods.txt só com a Cacheta e o mod
-# (Scripts e assets). Uso: powershell -NoProfile -File tools/pack.ps1
+# Leva o UE4SS deste PC (dwmapi.dll, UE4SS.dll e o .ini), um mods.txt só com a Cacheta, o mod
+# (Scripts e assets) e o Cacheta-LEIA-ME.txt (docs/LEIA-ME.txt). Uso: powershell -NoProfile -File tools/pack.ps1
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -26,6 +26,13 @@ try {
     $e = $zip.CreateEntry('ue4ss/Mods/mods.txt')
     $w = New-Object System.IO.StreamWriter($e.Open(), (New-Object System.Text.UTF8Encoding($false)))
     $w.Write("Cacheta : 1`r`n")
+    $w.Close()
+
+    # As instruções para quem recebe o zip: com BOM e CRLF, para o Bloco de Notas mostrar os acentos.
+    $readme = [System.IO.File]::ReadAllText((Join-Path $mod 'docs/LEIA-ME.txt'), [System.Text.Encoding]::UTF8)
+    $e = $zip.CreateEntry('Cacheta-LEIA-ME.txt')
+    $w = New-Object System.IO.StreamWriter($e.Open(), (New-Object System.Text.UTF8Encoding($true)))
+    $w.Write(($readme -replace "`r?`n", "`r`n"))
     $w.Close()
 
     foreach ($dir in 'Scripts', 'assets') {

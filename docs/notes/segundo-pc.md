@@ -5,7 +5,8 @@ Para jogar a Cacheta online, todos na sala precisam do mod, na mesma versão.
 ## Instalar
 
 1. No PC principal, gere o pacote: `powershell -NoProfile -File tools/pack.ps1`. Ele fica em
-   `dist/Cacheta-mod.zip`.
+   `dist/Cacheta-mod.zip` e leva, na raiz, o `Cacheta-LEIA-ME.txt` (de `docs/LEIA-ME.txt`) com estes
+   passos para quem recebe.
 2. No outro PC, ache a pasta `Win64` do jogo: na Steam, clique com o botão direito em Capote, depois em
    Gerenciar e em Procurar arquivos locais. Lá dentro, abra `Capote\Binaries\Win64`.
 3. Extraia o zip **dentro dessa pasta `Win64`**. O `dwmapi.dll` fica ao lado do executável do jogo, e a
@@ -39,4 +40,4 @@ Com `CachetaDev : 1` no `mods.txt` do PC principal, o log do outro PC chega sozi
 
 ## Tirar
 
-Apague o `dwmapi.dll` da pasta `Win64` e a pasta `ue4ss`. O jogo volta ao normal.
+Apague o `dwmapi.dll` da pasta `Win64`, a pasta `ue4ss` e o `Cacheta-LEIA-ME.txt`. O jogo volta ao normal.
