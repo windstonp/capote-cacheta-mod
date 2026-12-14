@@ -133,3 +133,15 @@ t.test("a_guest_keeps_the_host_peer_after_the_lobby_is_gone", function()
   ue.net.fromHost(asText({ t = "b" }), "Cacheta"); fakeue.advance(ue, 0.05)
   t.eq(got, { { "1", "a" }, { "1", "b" } })
 end)
+
+-- Revisão final: o que vem de fora da lista vai para o log (uma vez por peer), para a sessão a dois PCs ver.
+t.test("drops_from_outside_the_room_are_logged_once", function()
+  local ue, roomnet = world({ host = true, me = 1, guests = { 7, 9 } }); collect(roomnet)
+  roomnet.allow({ "7" }); roomnet.start()
+  ue.net.fromGuest(9, asText({ t = "b" })); ue.net.fromGuest(9, asText({ t = "c" }))
+  fakeue.advance(ue, 0.05)
+  t.ok(ue.logHas("net: fora da sala: 9"))
+  local n = 0
+  for _, l in ipairs(ue.logs or {}) do if tostring(l):find("fora da sala", 1, true) then n = n + 1 end end
+  t.ok(ue.logs == nil or n == 1, "uma linha só, veio " .. n)
+end)

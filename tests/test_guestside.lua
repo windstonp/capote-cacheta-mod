@@ -105,3 +105,17 @@ t.test("bater_is_sent_to_the_host", function()
   g:bater()
   t.eq(out, { { "H", { t = "act", k = "bater" } } })
 end)
+
+-- Revisão final: o convidado descarta em silêncio o que não é do anfitrião, o método desconhecido, o que chega
+-- antes da rodada e o que quebra ao aplicar. Tudo isso vai para o log (Review Focus 5).
+t.test("dropped_messages_are_logged", function()
+  local logs = {}
+  local g = Guestside.new({ host = "H", send = function() end, log = function(l) logs[#logs + 1] = l end })
+  g:attach(fv.newView(), seatmap.new(2, 4))
+  g:receive("X", { t = "v", m = "status", a = table.pack("x") })
+  g:receive("H", { t = "v", m = "drew", a = table.pack(2, { id = 1 }, "monte") })
+  g:receive("H", roundMsg())
+  g:receive("H", { t = "v", m = "dispose", a = table.pack() })
+  g:receive("H", { t = "v", m = "drew", a = table.pack(2, 5, "monte") })
+  t.eq(#logs, 4, table.concat(logs, " | "))
+end)

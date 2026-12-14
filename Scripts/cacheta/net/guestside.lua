@@ -14,10 +14,13 @@ Guestside.__index = Guestside
 local ALLOWED = {}
 for _, m in ipairs(Hostside.VIEW_METHODS) do ALLOWED[m] = true end
 
+local MAX_LOGGED = 50
+
 function Guestside.new(opts)
   return setmetatable({
     host = opts.host,
     send = opts.send,
+    log = opts.log or function() end, logged = 0,
     round = nil,
     view = nil, tv = nil,
     queue = {},
@@ -134,15 +137,27 @@ local APPLY = {
   end,
 }
 
+-- O que o convidado descarta vai para o log (até MAX_LOGGED linhas por partida).
+function Guestside:drop(text)
+  if self.logged >= MAX_LOGGED then return end
+  self.logged = self.logged + 1
+  self.log(text)
+end
+
 function Guestside:apply(msg)
   local m = msg.m
-  if not ALLOWED[m] or type(msg.a) ~= "table" then return end
+  if not ALLOWED[m] or type(msg.a) ~= "table" then
+    return self:drop("convidado: descartado: método " .. tostring(m))
+  end
   local a = msg.a
   local fn = APPLY[m]
   if fn then
-    if m ~= "roundStarted" and not self.round then return end
+    if m ~= "roundStarted" and not self.round then return self:drop("convidado: descartado antes da rodada: " .. m) end
     local ok, r1, r2, r3, r4 = pcall(fn, self, table.unpack(a, 1, a.n or #a))
-    if not ok then self.lastError = r1; return end
+    if not ok then
+      self.lastError = r1
+      return self:drop("erro: convidado: " .. m .. ": " .. tostring(r1))
+    end
     if r1 == nil then return end
     self.tv[m](self.tv, r1, r2, r3, r4)
   else
@@ -158,7 +173,11 @@ function Guestside:attach(view, map)
 end
 
 function Guestside:receive(peer, msg)
-  if peer ~= self.host or type(msg) ~= "table" then return end
+  if type(msg) ~= "table" then return end
+  if peer ~= self.host then
+    if msg.t == "v" then self:drop("convidado: descartado: não é do anfitrião (" .. tostring(peer) .. ")") end
+    return
+  end
   if msg.t == "v" then
     if self.tv then self:apply(msg) else self.queue[#self.queue + 1] = msg end
   end

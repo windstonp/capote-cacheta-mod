@@ -5,8 +5,9 @@ local handshake = {}
 
 function handshake.hello() return { t = "hello", mod = version.MOD, proto = version.PROTO } end
 
-function handshake.welcome(rules)
-  return { t = "welcome", mod = version.MOD, proto = version.PROTO, cacheta = true, rules = rules }
+-- echo = true: o anfitrião (modo dev) pede ao convidado as linhas novas do Cacheta.log (roomnet.forwardLogs).
+function handshake.welcome(rules, echo)
+  return { t = "welcome", mod = version.MOD, proto = version.PROTO, cacheta = true, rules = rules, echo = echo == true or nil }
 end
 
 -- "ok" para a mesma versão do mod e do protocolo; "version" para o resto.

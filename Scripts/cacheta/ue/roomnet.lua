@@ -28,7 +28,7 @@ local MAX_LINE = 2000
 
 local state = {
   queue = {}, handler = nil, allowed = nil, hooked = false, running = false, ticker = nil,
-  last = -math.huge, hostPeer = nil, logPeer = nil, logPos = 0, logRest = "",
+  last = -math.huge, hostPeer = nil, logPeer = nil, logPos = 0, logRest = "", warned = {},
 }
 
 local function valid(o) return o ~= nil and o:IsValid() end
@@ -97,6 +97,9 @@ local function devMode()
   return s:find("CachetaDev%s*:%s*1") ~= nil
 end
 
+-- "CachetaDev : 1" no mods.txt deste PC.
+function roomnet.devMode() return devMode() end
+
 local function writeGuestLog(peer, line)
   if not (roomnet.isHost() and type(line) == "string" and devMode()) then return end
   local f = io.open(roomnet.paths.dir .. "Cacheta-" .. peer:gsub("[^%w%-]", "_") .. ".log", "a")
@@ -104,7 +107,13 @@ local function writeGuestLog(peer, line)
 end
 
 local function deliver(item)
-  if state.allowed and not state.allowed[item.peer] then return end
+  if state.allowed and not state.allowed[item.peer] then
+    if not state.warned[item.peer] then
+      state.warned[item.peer] = true
+      log("net: fora da sala: " .. item.peer .. " (descartado)")
+    end
+    return
+  end
   local bytes = text64.decode(item.body)
   local msg, err
   if bytes then msg, err = wire.decode(bytes) end

@@ -9,10 +9,26 @@ local function roomWorld(opts)
   fakeue.roomScreen(ue, opts)
   local pristine = ue.panel.snapshot() -- o painel antes do mod
   local room = require("cacheta.ue.room")
+  -- arquivos do canal (log e mods.txt) num lugar só do teste, nunca os do jogo
+  local tmp = (os.getenv("TEMP") or ".") .. "/cacheta_room_" .. tostring(os.time()) .. "_" .. tostring(math.random(1e6))
+  require("cacheta.ue.roomnet").paths = { log = tmp .. "_Cacheta.log", mods = tmp .. "_mods.txt", dir = tmp .. "_" }
   room.install()
   ue.tick()
   return ue, room, pristine
 end
+
+-- As mensagens da Cacheta que este PC mandou a id (ou ao anfitrião, no convidado), decodificadas.
+local function sentTo(ue, id)
+  local wire, text64 = require("cacheta.net.wire"), require("cacheta.net.text64")
+  local P = require("cacheta.ue.gamerefs").net.prefix
+  local out = {}
+  for _, x in ipairs(ue.net.sent) do
+    if x.to == (id and tostring(id) or nil) then out[#out + 1] = wire.decode(text64.decode(x.text:sub(#P + 1))) end
+  end
+  return out
+end
+local function count(list, kind) local n = 0; for _, m in ipairs(list) do if m.t == kind then n = n + 1 end end; return n end
+local function write(path, text) local f = assert(io.open(path, "a")); f:write(text); f:close() end
 local function gamerefs() return require("cacheta.ue.gamerefs") end
 
 t.test("choosing_cacheta_selects_the_truco_room_underneath", function()
@@ -120,7 +136,7 @@ end)
 
 t.test("the_host_welcomes_guests_once_cacheta_is_chosen", function()
   local ue = roomWorld({ host = true, guests = { 7 } }); ue.hello(7, handshake.hello()); ue.tick()
-  t.eq(ue.lastSent(7), nil)
+  t.eq(count(sentTo(ue, 7), "welcome"), 0)
   ue.pickMode("Cacheta"); ue.tick(); t.eq(ue.lastSent(7).t, "welcome")
   ue.pickMode("Truco"); ue.tick(); t.eq(ue.lastSent(7), { t = "rules", rules = false })
 end)
@@ -130,8 +146,10 @@ t.test("a_late_hello_gets_its_welcome", function()
   ue.hello(7, handshake.hello()); ue.tick(); t.eq(ue.lastSent(7).t, "welcome")
 end)
 
-t.test("a_guest_says_hello_and_shows_cacheta_on_welcome", function()
+t.test("a_guest_answers_the_hosts_hello_and_shows_cacheta_on_welcome", function()
   local ue, room = roomWorld({ host = false }); ue.tick()
+  t.eq(ue.lastSent(1), nil)
+  ue.deliver(1, handshake.hello()); ue.tick()
   t.eq(ue.lastSent(1).t, "hello")
   ue.deliver(1, handshake.welcome(roomrules.normalize({}))); ue.tick()
   t.eq(room.current().role, "guest"); t.eq(room.current().host, "1"); t.ok(ue.panelShowsCacheta())
@@ -141,6 +159,7 @@ end)
 
 t.test("a_guest_off_the_seats_is_a_spectator", function()
   local ue, room = roomWorld({ host = false, spectatorIds = { 7 } })
+  ue.deliver(1, handshake.hello()); ue.tick()
   ue.deliver(1, handshake.welcome(roomrules.normalize({}))); ue.tick()
   t.eq(room.current().role, "spectator")
 end)
@@ -178,4 +197,43 @@ t.test("a_guest_ignores_the_wait_for_cacheta", function()
   local ue, room = roomWorld({ host = false })
   room.expect(true); ue.tick(); ue.tick()
   t.eq(room.current(), nil)
+end)
+
+-- Revisão final: quem fala primeiro é o anfitrião. Numa sala do servidor oficial (sem o mod no servidor) o
+-- convidado não manda nada: antes ele mandava ServerExecRPC ao servidor do jogo a cada 5 s.
+t.test("a_guest_says_nothing_to_a_host_that_never_speaks", function()
+  local ue = roomWorld({ host = false })
+  fakeue.advance(ue, 20)
+  t.eq(#ue.net.sent, 0)
+end)
+
+t.test("the_host_greets_whoever_has_not_said_hello", function()
+  local ue = roomWorld({ host = true, guests = { 7 } })
+  t.eq(count(sentTo(ue, 7), "hello"), 1)
+  fakeue.advance(ue, 6); t.eq(count(sentTo(ue, 7), "hello"), 2)
+  ue.hello(7, handshake.hello()); fakeue.advance(ue, 12)
+  t.eq(count(sentTo(ue, 7), "hello"), 2)
+end)
+
+-- O eco do log (para os testes a dois PCs): o anfitrião com "CachetaDev : 1" pede, no welcome, as linhas
+-- novas do Cacheta.log de cada convidado; o convidado manda. Sem o modo dev, ninguém pede.
+t.test("only_a_dev_host_asks_guests_for_their_log", function()
+  local ue = roomWorld({ host = true, guests = { 7 } })
+  ue.hello(7, handshake.hello()); ue.pickMode("Cacheta"); ue.tick()
+  t.eq(ue.lastSent(7).t, "welcome"); t.eq(ue.lastSent(7).echo, nil)
+  local ue2 = roomWorld({ host = true, guests = { 7 } })
+  write(require("cacheta.ue.roomnet").paths.mods, "Cacheta : 1\nCachetaDev : 1\n")
+  ue2.hello(7, handshake.hello()); ue2.pickMode("Cacheta"); ue2.tick()
+  t.eq(ue2.lastSent(7).t, "welcome"); t.eq(ue2.lastSent(7).echo, true)
+  os.remove(require("cacheta.ue.roomnet").paths.mods)
+end)
+
+t.test("a_guest_sends_its_log_when_the_host_asks", function()
+  local ue = roomWorld({ host = false })
+  local roomnet = require("cacheta.ue.roomnet")
+  ue.deliver(1, handshake.hello()); ue.tick()
+  ue.deliver(1, handshake.welcome(roomrules.normalize({}), true)); ue.tick()
+  write(roomnet.paths.log, "linha do convidado\n"); ue.tick()
+  t.eq(ue.lastSent(1), { t = "log", line = "linha do convidado" })
+  os.remove(roomnet.paths.log)
 end)

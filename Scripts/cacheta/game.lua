@@ -261,6 +261,13 @@ local function startHost(cur, token)
         roomnet.send(peer, { t = "start", n = n, order = order })
       end
     end
+    -- quem pode falar com o anfitrião: a gente da mesa (lida agora, depois da viagem), não a lista da sala
+    local talk, seen = {}, {}
+    local function canTalk(peer) if peer and not seen[peer] then seen[peer] = true; talk[#talk + 1] = peer end end
+    canTalk(roomnet.me())
+    for _, s in ipairs(seats) do canTalk(s.peer) end
+    if cur.rules.spectators then for _, peer in ipairs(onlinetable.audience()) do canTalk(peer) end end
+    roomnet.allow(talk)
     local director = Director.new({
       match = match, after = onlineAfter, humanSeat = hostSeat, humans = humans, audience = audience,
       turnSeconds = cur.rules.turnSeconds,
@@ -293,7 +300,7 @@ end
 local function startGuest(cur, token)
   local msg = cur.start
   local seat = math.type(msg.seat) == "integer" and msg.seat or nil
-  local gs = Guestside.new({ host = cur.host, send = roomnet.send })
+  local gs = Guestside.new({ host = cur.host, send = roomnet.send, log = log })
   state.guestside = gs
   state.actions = {
     draw = function(pile) gs:draw(pile) end,

@@ -15,6 +15,7 @@ local function world(opts)
   package.loaded["cacheta.ue.roomnet"] = {
     send = function(peer, msg) w.sent[#w.sent + 1] = { peer = peer, msg = msg }; return true end,
     me = function() return opts.me or "1" end,
+    allow = function(peers) w.allowed = peers end,
   }
   package.loaded["cacheta.ue.onlinetable"] = {
     enter = function(o, onReady, hooks) w.entered[#w.entered + 1] = { opts = o, onReady = onReady, hooks = hooks }; return true end,
@@ -323,4 +324,16 @@ t.test("the_online_watch_survives_an_error", function()
   w.run(0.2)
   FindFirstOf = real
   t.eq(thrown, true); t.eq(#w.entered, 1)
+end)
+
+-- Revisão final: na mesa, quem pode falar com o anfitrião é a gente dos lugares e de quem assiste, lidos
+-- da mesa (a lista da sala podia ficar velha depois da viagem).
+t.test("the_table_lets_its_own_people_talk", function()
+  local w = world({ audience = { "9" } })
+  w.game.startOnline({ role = "host", rules = { variant = "original", players = 4, turnSeconds = 15, spectators = true, seeCards = false }, host = "1" })
+  w.entered[1].onReady({ seats = {} }, seatsOf(FOUR))
+  local got = {}
+  for _, p in ipairs(w.allowed or {}) do got[#got + 1] = p end
+  table.sort(got)
+  t.eq(got, { "1", "7", "9" })
 end)

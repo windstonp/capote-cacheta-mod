@@ -5,7 +5,10 @@
   - Anfitrião (sala local, com autoridade): o espaço do Dominó vira a Cacheta; escolhida, o painel mostra as
     configurações da Cacheta, as regras seguem os valores do jogo, quem não tem o mod é marcado e segura o
     COMEÇAR; quem disse hello na mesma versão recebe welcome e as mudanças de regras.
-  - Convidado: diz hello ao anfitrião; com welcome, mostra o painel da Cacheta só para ver.
+  - Quem fala primeiro é o anfitrião: diz hello (a cada HELLO_AGAIN s) a quem ainda não disse. O convidado só
+    responde: numa sala do servidor oficial, sem o mod do outro lado, ele não manda nada (revisão final).
+  - Convidado: responde o hello do anfitrião; com welcome, mostra o painel da Cacheta só para ver; com
+    welcome.echo (anfitrião em modo dev), manda as linhas novas do log (roomnet.forwardLogs).
   - room.current() vale da escolha até a volta ao menu e sobrevive à viagem para a mesa.
   - room.expect(true) (ue/roomform: bar criado com a Cacheta no formulário): o anfitrião chega com ela escolhida.
   - O roomnet tem um tratador só: hello/welcome/rules ficam aqui; o resto vai para room.onGame(fn).
@@ -32,7 +35,7 @@ local function fresh()
   return {
     current = nil, chosen = false, roster = handshake.Roster.new(), welcomed = {},
     saved = {}, savedOrder = {}, clicks = {}, photoSet = false, switchUntil = -math.huge,
-    helloHost = nil, helloAt = -math.huge, declined = false, inRoom = false,
+    helloHost = nil, greetedAt = {}, declined = false, inRoom = false,
   }
 end
 local state = fresh()
@@ -212,7 +215,7 @@ end
 local function welcomeReady(peers)
   for _, peer in ipairs(peers) do
     if not state.welcomed[peer] and state.roster:status(peer) == "ok" then
-      send(peer, handshake.welcome(state.current.rules))
+      send(peer, handshake.welcome(state.current.rules, roomnet.devMode()))
       state.welcomed[peer] = true
     end
   end
@@ -311,6 +314,13 @@ local function hostTick(scr, gs, now)
   for peer in pairs(state.roster.heardFrom) do
     if not here[peer] then state.roster:forget(peer); state.welcomed[peer] = nil end
   end
+  -- o anfitrião fala primeiro: hello a quem ainda não disse hello
+  for _, p in ipairs(peers) do
+    if state.roster:status(p) == "missing" and now - (state.greetedAt[p] or -math.huge) >= HELLO_AGAIN then
+      send(p, handshake.hello())
+      state.greetedAt[p] = now
+    end
+  end
 
   local clicked = readClicks(scr)
   local mode = selectedMode(gs)
@@ -340,11 +350,6 @@ end
 
 local function guestTick(scr, gs, now)
   roomnet.allow(nil)
-  local host = roomnet.peerOf(path(gs, gamerefs.net.hostState.field))
-  if host and (host ~= state.helloHost or (not state.current and not state.declined and now - state.helloAt >= HELLO_AGAIN)) then
-    send(host, handshake.hello())
-    state.helloHost, state.helloAt = host, now
-  end
   if state.current then
     state.current.role = seated(gs, roomnet.me()) and "guest" or "spectator"
     applyPanel(scr, state.current.rules)
@@ -355,6 +360,7 @@ local function leaveRoom(scr)
   local had = state.current ~= nil
   restoreAll(scr)
   local keep = state.clicks
+  roomnet.forwardLogs(nil)
   state = fresh()
   state.clicks = keep
   if had then log("sala: fora da sala"); notify() end
@@ -378,12 +384,18 @@ end
 local function onMessage(peer, msg)
   local t = type(msg) == "table" and msg.t or nil
   if t == "hello" then
-    if roomnet.isHost() then state.roster:heard(peer, msg) end
+    if roomnet.isHost() then
+      state.roster:heard(peer, msg)
+    elseif state.inRoom then
+      state.helloHost = peer
+      send(peer, handshake.hello())
+    end
   elseif t == "welcome" then
     if not roomnet.isHost() and peer == state.helloHost then
       if handshake.judge(msg) == "ok" and msg.cacheta then
         state.current = { rules = msg.rules, role = "guest", host = peer, peers = {} }
         state.declined = false
+        if msg.echo == true then roomnet.forwardLogs(peer) end
         notify()
       end
     end
