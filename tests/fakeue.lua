@@ -361,8 +361,11 @@ function M.roomScreen(ue, opts)
   function lobby.set(v) for k, x in pairs(v) do lobby[k] = x end; lobby.dirty = true end
 
   local order = {}
+  local bots = {}
   if opts.host then
     order[1] = opts.me; for _, g in ipairs(opts.guests or {}) do order[#order + 1] = g end
+    -- bots do jogo: PlayerState com PlayerId negativo e bIsABot, sem PlayerController
+    for _, b in ipairs(opts.bots or {}) do order[#order + 1] = b; bots[b] = true end
   else
     order[1] = opts.hostId; order[2] = opts.me; for _, g in ipairs(opts.others or {}) do order[#order + 1] = g end
   end
@@ -370,6 +373,7 @@ function M.roomScreen(ue, opts)
   local spect = {}; for _, id in ipairs(opts.spectatorIds or {}) do spect[id] = true end
   for _, id in ipairs(order) do
     local ps = net.pcs[id] and net.pcs[id].PlayerState or obj({ PlayerId = id })
+    ps.bIsABot = bots[id] == true
     ps.GetPlayerName = function() return fstring(names[id] or ("P" .. id)) end
     states[#states + 1] = ps
     if not spect[id] then seated[#seated + 1] = { PlayerState = ps, TeamIndex = 0, SlotIndex = #seated } end

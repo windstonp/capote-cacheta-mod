@@ -93,14 +93,20 @@ local function selectedMode(gs)
   return ok and m or nil
 end
 
--- Quem está na sala: peers (sem eu), PlayerState por peer e peer por nome.
+local function isBot(ps)
+  local ok, b = pcall(function() return ps[gamerefs.online.bot] end)
+  return ok and b == true
+end
+
+-- Quem está na sala: peers (sem eu e sem os bots do jogo, que não rodam mod), PlayerState por peer e peer
+-- por nome.
 local function roomPeople(gs)
   local me = roomnet.me()
   local peers, byPeer, byName = {}, {}, {}
   pcall(function()
     gs.PlayerArray:ForEach(function(_, e)
       local ps = e:get()
-      local peer = roomnet.peerOf(ps)
+      local peer = not isBot(ps) and roomnet.peerOf(ps) or nil
       if peer then
         byPeer[peer] = ps
         local okName, nm = pcall(function() return ps:GetPlayerName():ToString() end)
@@ -192,6 +198,7 @@ local function applyPanel(scr, rules)
     if P.rows[id] then put(scr, P.vm, P.rows[id] .. "." .. P.label, "str", label) end
     if S.rows[id] then put(scr, S.vm, S.rows[id] .. "." .. P.label, "str", label) end
   end
+  put(scr, P.vm, P.tip, "str", texts.roomTip())
   local variant = R.settings.variant
   put(scr, P.vm, P.rows[variant] .. "." .. P.value, "str", texts.variantOriginal())
   if S.rows[variant] then put(scr, S.vm, S.rows[variant] .. ".Value", "str", texts.variantOriginal()) end

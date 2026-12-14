@@ -40,6 +40,12 @@ function texts.modeLine() return "2 ou 4 jogadores" end
 function texts.playersDetail(n) return n .. " jogadores" end
 function texts.roomSetting(id) return ROOM_SETTINGS[id] end
 function texts.variantOriginal() return "Original" end
+-- A DICA do painel CUSTOMIZAR com a Cacheta escolhida (no lugar da dica do Truco).
+function texts.roomTip()
+  return "Cada um recebe " .. config.HAND_SIZE .. " cartas e tem " .. config.LIVES .. " vidas. Forme jogos de 3 ou "
+    .. "mais cartas: trincas do mesmo valor ou sequências do mesmo naipe, com o coringa cobrindo um buraco. "
+    .. "Quem bate tira vidas dos outros, e vence quem sobrar na mesa."
+end
 function texts.roomNamePrefix() return "Cacheta · " end
 function texts.teamName() return "Mesa" end
 function texts.noMod() return "sem o mod" end
