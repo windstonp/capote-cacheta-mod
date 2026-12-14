@@ -33,7 +33,9 @@ dois PCs precisam estar com o mesmo pacote: a sala compara a versão do mod.
 3. No outro PC, abra SALAS e entre pelo código (ou pelo convite da Steam), com a senha.
 4. Na sala, os dois apertam PRONTO, e quem criou aperta COMEÇAR.
 
-Se algo der errado no outro PC, mande o `Win64\ue4ss\Cacheta.log` dele.
+Com `CachetaDev : 1` no `mods.txt` do PC principal, o log do outro PC chega sozinho ao principal, como
+`Win64\ue4ss\Cacheta-<número>.log`, enquanto os dois estão na sala ou na mesa. Sem isso, mande o
+`Win64\ue4ss\Cacheta.log` do outro PC.
 
 ## Tirar
 
