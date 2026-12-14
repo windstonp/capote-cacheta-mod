@@ -162,7 +162,7 @@ function roomnet.start()
   end
   if not state.running then
     state.running = true
-    state.ticker = clock.every(tick)
+    state.ticker = clock.every(tick, { keep = true })
   end
 end
 

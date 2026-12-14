@@ -236,7 +236,7 @@ end
 function roomform.install()
   if installed then return end
   installed = true
-  clock.every(function(now) tick(now) end)
+  clock.every(function(now) tick(now) end, { keep = true })
 end
 
 return roomform

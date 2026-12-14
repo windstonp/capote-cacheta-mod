@@ -316,7 +316,7 @@ function hud.timer(seconds, label)
       end
     end
     return left <= 0
-  end)
+  end, { keep = true })
   return shown
 end
 function hud.hint(text) setLine("hint", text) end

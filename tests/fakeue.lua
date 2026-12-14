@@ -48,7 +48,7 @@ function M.new()
   package.loaded["cacheta.ue.clock"] = {
     start = function() end,
     after = function(seconds, fn) return s:after(seconds, fn) end,
-    every = function(fn) return s:every(fn) end,
+    every = function(fn, opts) return s:every(fn, opts) end,
     cancel = function(id) s:cancel(id) end,
   }
   -- módulos da Unreal carregam de novo a cada mundo falso

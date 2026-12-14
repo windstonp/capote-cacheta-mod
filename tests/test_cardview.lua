@@ -28,7 +28,10 @@ local function world(guest)
       local a = fakeue.obj({ CardMesh = mesh })
       a.GetActorScale3D = function() return { X = 1, Y = 1, Z = 1 } end
       a.K2_DestroyActor = function(self) self.valid = false end
-      ue.spawned[#ue.spawned + 1] = a
+      a.SetReplicates = function(self, on) self.replicates = on end
+      local n = #ue.spawned + 1
+      a.GetAddress = function() return 5000 + n end
+      ue.spawned[n] = a
       return a
     end,
   })
@@ -88,4 +91,31 @@ t.test("cards_spawn_on_a_guest_without_a_game_mode", function()
   local ue, cardview = world(true)
   cardview.actorOf({ id = 1, rank = 1, suit = "C" })
   t.eq(#ue.spawned, 1)
+end)
+
+-- Revisão final: no convidado os ids da rede mudam a cada rodada e o ator de um id fica no pool. O ator
+-- reaproveitado mostra a carta nova, não a da rodada anterior.
+t.test("a_reused_id_takes_the_face_of_its_new_card", function()
+  local ue, cardview = world(true)
+  local a1 = cardview.actorOf({ id = 40 })
+  t.eq(ue.face(a1), "verso")
+  local mine = { id = 40, rank = 7, suit = "H" }
+  local a2 = cardview.actorOf(mine)
+  t.eq(a2, a1); t.eq(ue.face(a2), cards.atlasIndex(mine)); t.eq(cardview.cardAt(a2), mine)
+end)
+
+-- Numa rodada nova, as cartas que ela não usa saem da mesa (no convidado: as provisórias e os ids velhos).
+t.test("keeping_only_a_rounds_cards_drops_the_rest", function()
+  local _, cardview = world(true)
+  local old = cardview.actorOf({ id = -5 }); local kept = cardview.actorOf({ id = 41 })
+  cardview.keepOnly({ [41] = true })
+  t.eq(old:IsValid(), false); t.eq(kept:IsValid(), true)
+  t.eq(cardview.existing({ id = -5 }), nil); t.eq(cardview.existing({ id = 41 }), kept)
+end)
+
+-- As cartas que o mod cria ficam só neste PC: num servidor de escuta, não vão para os convidados.
+t.test("cards_made_here_stay_on_this_pc", function()
+  local _, cardview = world()
+  local a = cardview.actorOf({ id = 1, rank = 7, suit = "H" })
+  t.eq(a.replicates, false)
 end)

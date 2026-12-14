@@ -409,7 +409,7 @@ function room.install()
   installed = true
   roomnet.start()
   roomnet.onMessage(onMessage)
-  clock.every(function(now) tick(now) end)
+  clock.every(function(now) tick(now) end, { keep = true })
 end
 
 function room.current() return state.current end

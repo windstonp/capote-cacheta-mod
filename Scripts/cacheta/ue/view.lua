@@ -221,6 +221,12 @@ function View:roundStarted(round, match)
   local queue = {}
   for k, o in ipairs(order) do queue[#queue + 1] = { card = round.hands[o.seat][o.j], xf = stacked(k) } end
   local monte = round.monte
+  -- a mesa fica só com as cartas desta rodada (online, os ids e as provisórias do monte mudam a cada rodada)
+  local ids = { [round.vira.id] = true }
+  for _, q in ipairs(queue) do ids[q.card.id] = true end
+  for _, c in ipairs(monte) do ids[c.id] = true end
+  for _, c in ipairs(round.lixo or {}) do ids[c.id] = true end
+  cardview.keepOnly(ids)
   for k, c in ipairs(monte) do queue[#queue + 1] = { card = c, xf = self:pileSlot("monte", k, #monte) } end
   cardview.place(round.vira, self.tbl.vira, stacked(0), true, 0)
   local function placeFrom(first)

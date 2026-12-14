@@ -209,9 +209,18 @@ end
 
 -- Online ------------------------------------------------------------------------------------------
 
+-- A mesa online não abriu: a partida para e o mod fica livre para a próxima mesa.
+local function failedFor(token)
+  return function()
+    if state.token ~= token then return end
+    log("erro: partida online: a mesa não abriu")
+    game.stop()
+  end
+end
+
 local function startHost(cur, token)
-  local hooks = {}
-  onlinetable.enter({ role = "host" }, function(tbl, seats)
+  local hooks = { onFail = failedFor(token) }
+  local entered = onlinetable.enter({ role = "host" }, function(tbl, seats)
     if state.token ~= token then return end
     local n, me = #seats, roomnet.me()
     local hostSeat
@@ -227,7 +236,7 @@ local function startHost(cur, token)
       players[g] = { name = human and (s.name or "?") or names.botName(s.name, g), bot = not human }
       order[g] = s.playerState.PlayerId
     end
-    local match = Match.new({ players = players, rand = rng.new(os.time()), config = setmetatable({}, { __index = config }) })
+    local match = Match.new({ players = players, rand = rng.fresh(), config = setmetatable({}, { __index = config }) })
     local map = seatmap.new(hostSeat, n)
     local view = makeView(tbl, 1, onlineAfter, token, function(winner)
       local ok, err = pcall(onlinetable.endMatch, map.toGlobal(winner))
@@ -235,7 +244,7 @@ local function startHost(cur, token)
       game.stop()
     end)
     hud.init(tbl)
-    local hs = Hostside.new({ send = roomnet.send, rand = rng.new(os.time() + 1), after = onlineAfter })
+    local hs = Hostside.new({ send = roomnet.send, rand = rng.fresh(), after = onlineAfter })
     local audience = { { seat = hostSeat, view = turned.view(safe(view), map) } }
     local waitFor = {}
     for g, s in ipairs(seats) do
@@ -278,6 +287,7 @@ local function startHost(cur, token)
       director:start()
     end)
   end, hooks)
+  if not entered then hooks.onFail() end
 end
 
 local function startGuest(cur, token)
@@ -290,7 +300,8 @@ local function startGuest(cur, token)
     discard = function(card) gs:discard(card.id) end,
     bater = function() gs:bater() end,
   }
-  onlinetable.enter({ role = seat and "guest" or "spectator", mySeat = seat, order = msg.order }, function(tbl, seats)
+  local hooks = { onFail = failedFor(token) }
+  local entered = onlinetable.enter({ role = seat and "guest" or "spectator", mySeat = seat, order = msg.order }, function(tbl, seats)
     if state.token ~= token then return end
     local view = makeView(tbl, seat and 1 or nil, onlineAfter, token, function() game.stop() end)
     hud.init(tbl)
@@ -299,7 +310,8 @@ local function startGuest(cur, token)
     gs:attach(safe(view), seatmap.new(seat, math.type(msg.n) == "integer" and msg.n or #seats))
     gs:ready()
     log("partida online: na mesa (" .. (seat and ("lugar " .. seat) or "assistindo") .. ")")
-  end)
+  end, hooks)
+  if not entered then hooks.onFail() end
 end
 
 -- cur = { role = "host"|"guest"|"spectator", rules, host = peer do anfitrião, start = msg (convidado) }
@@ -331,14 +343,15 @@ function game.watchOnline()
   clock.every(function()
     if not hosting() or game.isActive() then return false end
     local gs = FindFirstOf(gamerefs.online.gameState)
-    if not (gs and gs:IsValid()) then return false end
+    -- sem mesa, a próxima pode nascer no mesmo endereço e é outra mesa
+    if not (gs and gs:IsValid()) then lastTable = nil; return false end
     local a = gs:GetAddress()
     if a == lastTable then return false end
     lastTable = a
     local ok, err = pcall(game.startOnline, room.current())
     if not ok then log("erro: partida online: " .. tostring(err)) end
     return false
-  end)
+  end, { keep = true })
 end
 
 -- Sai da partida (fim da partida ou SAIR DA PARTIDA na pausa) e volta ao menu.

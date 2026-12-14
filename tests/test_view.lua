@@ -24,6 +24,7 @@ local function viewWith(humanSeat, hudFake)
     place = function(card, parent) events[#events + 1] = { kind = "place", id = card.id, parent = parent } end,
     hold = function(card) events[#events + 1] = { kind = "hold", id = card.id } end,
     aura = function(parent) events[#events + 1] = { kind = "aura", parent = parent } end,
+    keepOnly = function() end,
   }
   package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
   if hudFake then package.loaded["cacheta.ue.hud"] = hudFake end
@@ -193,6 +194,9 @@ local function onlineView(humanSeat)
     place = touch, hold = touch, aura = function() end,
     setFace = function(card) fake.faces[card.id] = card.rank and cards.atlasIndex(card) or "verso" end,
     rename = function(from, to) fake.actors[to], fake.actors[from] = fake.actors[from], nil; fake.faces[to], fake.faces[from] = fake.faces[from], nil end,
+    keepOnly = function(ids)
+      for id in pairs(fake.actors) do if not ids[id] then fake.actors[id], fake.faces[id] = nil, nil end end
+    end,
   }
   package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
   local h = setmetatable({
@@ -248,4 +252,21 @@ t.test("turn_timer_reaches_the_hud", function()
   v:turnTimer(1, 30); t.eq(fake.timers, { 30 }); t.eq(fake.labels[1], texts.yourTurn())
   v:turnTimer(2, 15); t.eq(fake.labels[2], texts.turnOf("Zé"))
   v:turnTimer(3, nil); t.eq(fake.timers, { 30, 15, "fora" })
+end)
+
+-- Revisão final: no convidado cada rodada traz ids novos (e provisórias novas no monte). As cartas da rodada
+-- anterior que a nova não usa saem da mesa, em vez de ficarem nas mãos, no lixo e nos jogos.
+t.test("a_new_round_keeps_only_its_own_cards", function()
+  local v, fake, run = onlineView(1)
+  local r1 = publicRound({ monte = 3 })
+  v:roundStarted(r1, fakeMatch()); run(10)
+  t.ok(fake.actors[-1] and fake.actors[1] and fake.actors[37])
+  local r2 = publicRound({ monte = 2 })
+  for _, hand in pairs(r2.hands) do for _, c in ipairs(hand) do c.id = c.id + 100 end end
+  r2.vira.id = 200
+  for k, c in ipairs(r2.monte) do c.id = -10 - k end
+  v:roundStarted(r2, fakeMatch())
+  t.eq(fake.actors[-1], nil); t.eq(fake.actors[1], nil); t.eq(fake.actors[37], nil)
+  run(10)
+  t.ok(fake.actors[101] ~= nil); t.ok(fake.actors[-11] ~= nil); t.ok(fake.actors[200] ~= nil)
 end)

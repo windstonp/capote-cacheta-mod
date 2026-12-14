@@ -52,3 +52,18 @@ t.test("errors_are_reported_and_do_not_stop_others", function()
   t.eq(ok, true); t.eq(#errs, 2)
   t.eq(s:pending(), false)
 end)
+
+-- Revisão final: um laço que vive a sessão inteira (vigia, canal, congelamento) não pode morrer num erro só.
+-- Com keep, o erro vai para o relatório uma vez (até mudar) e o laço segue.
+t.test("a_kept_ticker_survives_errors_and_reports_each_new_one_once", function()
+  local s, errs, n = scheduler.new(), {}, 0
+  s.onError = function(e) errs[#errs + 1] = e end
+  s:every(function()
+    n = n + 1
+    if n <= 3 then error("quebrou", 0) end
+    if n == 4 then error("outro", 0) end
+    return n >= 6
+  end, { keep = true })
+  for i = 1, 8 do s:step(i) end
+  t.eq(n, 6); t.eq(errs, { "quebrou", "outro" }); t.eq(s:pending(), false)
+end)

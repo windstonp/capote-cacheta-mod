@@ -117,8 +117,14 @@ local function applyFace(e)
   mesh:SetCustomPrimitiveDataFloat(0, cards.atlasIndex(e.card))
 end
 
+-- As cartas e a aura do mod ficam só neste PC (num servidor de escuta não vão para os convidados).
+local function localOnly(a)
+  pcall(function() a:SetReplicates(false) end)
+  return a
+end
+
 local function spawnCard()
-  local a = world():SpawnActor(cardClass(), { X = 0, Y = 0, Z = -1000 }, { Pitch = 0, Yaw = 0, Roll = 0 })
+  local a = localOnly(world():SpawnActor(cardClass(), { X = 0, Y = 0, Z = -1000 }, { Pitch = 0, Yaw = 0, Roll = 0 }))
   if not baseScale then
     local s = a:GetActorScale3D()
     baseScale = { X = s.X, Y = s.Y, Z = s.Z }
@@ -128,7 +134,11 @@ end
 
 function cardview.actorOf(card)
   local e = pool[card.id]
-  if e and valid(e.actor) then return e.actor end
+  if e and valid(e.actor) then
+    -- online o id volta em outra rodada com outra carta: o ator passa a mostrar a nova
+    if e.card ~= card then e.card = card; applyFace(e) end
+    return e.actor
+  end
   local a = spawnCard()
   local mesh = a.CardMesh
   mesh:SetCollisionEnabled(QUERY_ONLY)
@@ -320,6 +330,17 @@ function cardview.aura(parentXf, localXf)
   a:K2_SetActorLocationAndRotation(target.loc, target.rot, false, {}, false)
   a:SetActorScale3D(scaled(AURA_SIZE))
   a:SetActorHiddenInGame(false)
+end
+
+-- Rodada nova: sai da mesa todo ator cujo id não está em ids (conjunto id -> true).
+function cardview.keepOnly(ids)
+  for id, e in pairs(pool) do
+    if not ids[id] then
+      if tweens[id] then stopTween(id) end
+      if valid(e.actor) then e.actor:K2_DestroyActor() end
+      pool[id] = nil
+    end
+  end
 end
 
 function cardview.destroyAll()

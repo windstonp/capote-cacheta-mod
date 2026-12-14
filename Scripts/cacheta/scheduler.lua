@@ -18,8 +18,9 @@ function scheduler:after(seconds, fn)
 end
 
 -- fn(now) roda a cada step até devolver true. Devolve um identificador para cancel.
-function scheduler:every(fn)
-  local h = { fn = fn }
+-- opts.keep: um erro não tira o laço (para os que vivem a sessão inteira); cada erro novo é relatado uma vez.
+function scheduler:every(fn, opts)
+  local h = { fn = fn, keep = opts ~= nil and opts.keep == true }
   self.tickers[#self.tickers + 1] = h
   return h
 end
@@ -57,7 +58,12 @@ function scheduler:step(now)
   self.tickers = keep
   for _, h in ipairs(current) do
     local ok, done = pcall(h.fn, now)
-    if not ok then self:report(done) elseif not done then keep[#keep + 1] = h end
+    if not ok then
+      if not h.keep or h.lastError ~= tostring(done) then self:report(done) end
+      if h.keep then h.lastError = tostring(done); keep[#keep + 1] = h end
+    elseif not done then
+      keep[#keep + 1] = h
+    end
   end
   -- tickers criados durante este step entraram em self.tickers (= keep) e rodam no próximo
 end

@@ -239,3 +239,88 @@ t.test("a_hosts_turn_that_times_out_moves_on_in_any_seat", function()
   for i = 2, #turns do if turns[i - 1] == 2 and turns[i] ~= 2 then afterMine = afterMine + 1 end end
   t.ok(afterMine >= 2, "a vez saiu do anfitrião " .. afterMine .. " vez(es): " .. table.concat(turns, ","))
 end)
+
+-- Revisão final: com a semente no relógio (os.time), quem vê só a própria mão acha a semente numa janela de
+-- horário e reconstrói as mãos de todos e a ordem do monte; a troca de ids da rede também sairia do relógio.
+t.test("online_deals_do_not_come_from_the_clock", function()
+  local Match, rng, cards, config = require("cacheta.match"), require("cacheta.rng"), require("cacheta.cards"), require("cacheta.config")
+  local T, time = 1797000000, os.time
+  local function key(hand)
+    local k = {}
+    for _, c in ipairs(hand) do k[#k + 1] = c.rank .. c.suit end
+    table.sort(k); return table.concat(k, ",")
+  end
+  os.time = function() return T end
+  local ok, err = pcall(function()
+    local hands, wires = {}, {}
+    for i = 1, 2 do
+      local w = hosting()
+      w.net("7", { t = "ready" }); w.run(0.1)
+      hands[i] = key(w.game.debug().director.match.round.hands[2])
+      wires[i] = w.game.debug().hostside.toWire
+      w.game.stop()
+    end
+    t.ok(hands[1] ~= hands[2], "duas partidas no mesmo segundo deram as mesmas mãos")
+    local players = {}
+    for g = 1, 4 do players[g] = { name = "P" .. g, bot = g > 2 } end
+    local n = #wires[1]
+    for c = T - 30, T + 30 do
+      local m = Match.new({ players = players, rand = rng.new(c), config = setmetatable({}, { __index = config }) })
+      t.ok(key(m:startRound().hands[2]) ~= hands[1], "mãos da semente " .. c)
+      local perm = {}
+      for k = 1, n do perm[k] = k end
+      perm = cards.shuffle(perm, rng.new(c))
+      local same = true
+      for k = 1, n do if perm[k] ~= wires[1][k] then same = false; break end end
+      t.ok(not same, "ids da semente " .. c)
+    end
+  end)
+  os.time = time
+  if not ok then error(err, 0) end
+end)
+
+-- Revisão final: a mesa da partida seguinte pode cair no mesmo endereço da anterior; depois que a mesa foi
+-- embora, uma mesa nova no mesmo endereço também começa a partida.
+t.test("a_second_table_at_the_same_address_starts_again", function()
+  local w = world({ current = { role = "host", rules = RULES, host = "1" } })
+  w.game.watchOnline()
+  w.ue.first["CapoteTrucoGameState"] = fakeue.obj({ GetAddress = function() return 11 end })
+  w.run(0.1); t.eq(#w.entered, 1)
+  w.game.stop(); w.ue.first["CapoteTrucoGameState"] = nil; w.run(0.1)
+  w.ue.first["CapoteTrucoGameState"] = fakeue.obj({ GetAddress = function() return 11 end })
+  w.run(0.1); t.eq(#w.entered, 2)
+end)
+
+-- Revisão final: se a mesa não fica pronta, a partida para e o mod fica livre para a próxima mesa (antes,
+-- game.isActive() ficava verdadeiro até fechar o jogo, e nem a Cacheta offline abria).
+t.test("a_table_that_fails_frees_the_mod", function()
+  local w = world()
+  w.game.startOnline({ role = "host", rules = RULES, host = "1" })
+  t.ok(w.entered[1].hooks.onFail, "o anfitrião pede onFail")
+  w.entered[1].hooks.onFail()
+  t.eq(w.game.isActive(), false); t.ok((w.released or 0) >= 1)
+  t.eq(w.game.startOnline({ role = "host", rules = RULES, host = "1" }), true)
+end)
+
+t.test("a_guest_table_that_fails_frees_the_mod", function()
+  local w = world({ current = { role = "guest", rules = RULES, host = "1" }, me = "7" })
+  w.net("1", { t = "start", seat = 2, n = 4, order = { 1, 7, -1000, -999 } })
+  t.ok(w.entered[1].hooks and w.entered[1].hooks.onFail, "o convidado pede onFail")
+  w.entered[1].hooks.onFail()
+  t.eq(w.game.isActive(), false)
+end)
+
+-- Revisão final: um erro passageiro (um objeto meio montado na viagem) não pode matar o vigia da sessão.
+t.test("the_online_watch_survives_an_error", function()
+  local w = world({ current = { role = "host", rules = RULES, host = "1" } })
+  local real, thrown = FindFirstOf, false
+  FindFirstOf = function(name)
+    if name == "CapoteTrucoGameState" and not thrown then thrown = true; error("viagem") end
+    return real(name)
+  end
+  w.game.watchOnline()
+  w.ue.first["CapoteTrucoGameState"] = fakeue.obj({ GetAddress = function() return 11 end })
+  w.run(0.2)
+  FindFirstOf = real
+  t.eq(thrown, true); t.eq(#w.entered, 1)
+end)

@@ -43,10 +43,10 @@ function clock.after(seconds, fn)
   s:after(seconds, fn)
 end
 
--- fn(now) a cada passo até devolver true.
-function clock.every(fn)
+-- fn(now) a cada passo até devolver true. opts.keep: o laço sobrevive a erros (scheduler:every).
+function clock.every(fn, opts)
   clock.start()
-  return s:every(fn)
+  return s:every(fn, opts)
 end
 
 function clock.cancel(h) s:cancel(h) end

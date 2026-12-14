@@ -12,4 +12,17 @@ function rng.new(seed)
   end
 end
 
+-- Gerador sem semente adivinhável, para as partidas online: com a semente no relógio, quem vê a própria mão
+-- acharia a semente e as mãos dos outros. Usa o math.random do Lua 5.4 (xoshiro256**, 256 bits), semeado uma
+-- vez com o relógio, o tempo de CPU e endereços da memória.
+local seeded = false
+function rng.fresh()
+  if not seeded then
+    seeded = true
+    local addr = tonumber(tostring({}):match("(%x+)$"), 16) or 0
+    math.randomseed(math.random(0) ~ os.time() ~ math.floor(os.clock() * 1e6), addr)
+  end
+  return function(n) return math.random(n) end
+end
+
 return rng

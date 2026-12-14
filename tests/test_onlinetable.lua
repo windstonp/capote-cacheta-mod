@@ -125,3 +125,48 @@ t.test("end_match_shows_the_games_end_for_the_winners_team", function()
   onlinetable.endMatch(2); onlinetable.endMatch(3)
   t.eq(ue.gm.ended, { 1, 0 })
 end)
+
+-- Revisão final: a segunda partida na mesma sala tem um game mode novo, que pode cair no MESMO endereço do
+-- anterior. O Truco dele também fica parado.
+t.test("a_new_game_mode_at_the_old_address_is_frozen_too", function()
+  local ue = trucoMatch({ players = 4, mine = 1 })
+  onlinetable.enter({ role = "host", mySeat = 1 }, function() end); ue.tick()
+  t.eq(ue.isFrozen(), true)
+  onlinetable.release()
+  ue.gm.bAutoStartFirstHand, ue.gm.bAutoAdvanceHands, ue.gm.bEnableTurnTimerForHumans = true, true, true
+  onlinetable.enter({ role = "host", mySeat = 1 }, function() end); ue.tick()
+  t.eq(ue.isFrozen(), true)
+end)
+
+-- Revisão final: uma mesa que não fica pronta (o deck ou os pawns não chegam ao convidado) avisa quem
+-- pediu (hooks.onFail), uma vez; sem isso o mod ficava preso "entrando" até fechar o jogo.
+t.test("a_table_that_never_gets_ready_says_so", function()
+  local ue = trucoMatch({ players = 4, mine = 2 })
+  ue.first["CapoteTrucoDeck"] = nil
+  local failed = 0
+  onlinetable.enter({ role = "guest", mySeat = 2 }, function() end, { onFail = function() failed = failed + 1 end })
+  fakeue.advance(ue, 61)
+  t.ok(ue.logHas("não ficou pronta")); t.eq(failed, 1)
+  fakeue.advance(ue, 5); t.eq(failed, 1)
+end)
+
+t.test("a_ready_that_breaks_says_so", function()
+  local ue = trucoMatch({ players = 4, mine = 1 })
+  local failed = 0
+  onlinetable.enter({ role = "host", mySeat = 1 }, function() error("quebrou") end, { onFail = function() failed = failed + 1 end })
+  ue.tick(); ue.tick()
+  t.ok(ue.logHas("onReady")); t.eq(failed, 1)
+end)
+
+t.test("the_freeze_watch_survives_an_error", function()
+  local ue = trucoMatch({ players = 4, mine = 1 })
+  local real, thrown = FindFirstOf, false
+  FindFirstOf = function(name)
+    if name == "CapoteTrucoGameMode" and not thrown then thrown = true; error("viagem") end
+    return real(name)
+  end
+  onlinetable.install(function() return true end)
+  ue.tick(); ue.tick()
+  FindFirstOf = real
+  t.eq(thrown, true); t.eq(ue.isFrozen(), true)
+end)

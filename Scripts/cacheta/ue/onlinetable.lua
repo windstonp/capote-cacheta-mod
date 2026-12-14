@@ -23,7 +23,7 @@ local TIMEOUT = 60
 
 local onlinetable = {}
 
-local state = { active = false, frozen = nil }
+local state = { active = false }
 local leaveFn, hooked, installed = nil, false, false
 
 local function valid(o) return o ~= nil and o:IsValid() end
@@ -39,11 +39,12 @@ local function isBot(ps)
   return type(id) == "number" and id < 0
 end
 
--- Para o Truco da instância (uma vez por game mode).
+-- Para o Truco da instância. Pelos próprios flags, não pelo endereço: o game mode da partida seguinte pode
+-- nascer no endereço do anterior.
 local function freeze(gm)
-  local a = addr(gm)
-  if state.frozen == a then return end
-  state.frozen = a
+  local done = true
+  for k, v in pairs(O.freeze.flags) do if gm[k] ~= v then done = false end end
+  if done then return end
   for k, v in pairs(O.freeze.flags) do gm[k] = v end
   local gs = found(O.gameState)
   local phase = gs and gs[O.freeze.phase]
@@ -205,6 +206,15 @@ local function ready(opts, seats)
   return tbl
 end
 
+-- A mesa não abriu: quem pediu fica sabendo (hooks.onFail), uma vez.
+local function fail(hooks)
+  state.active = false
+  if hooks and hooks.onFail then
+    local ok, err = pcall(hooks.onFail)
+    if not ok then log("erro: mesa online: onFail: " .. tostring(err)) end
+  end
+end
+
 local function poll(now, opts, onReady, deadline)
   if not state.active or state.opts ~= opts then return true end
   if state.seats then
@@ -219,7 +229,7 @@ local function poll(now, opts, onReady, deadline)
   if not seats or not (found(O.deck) or opts.role == "host") then
     if now > deadline then
       log("erro: mesa online: a mesa não ficou pronta em " .. TIMEOUT .. " s")
-      state.active = false
+      fail(state.hooks)
       return true
     end
     return false
@@ -227,7 +237,11 @@ local function poll(now, opts, onReady, deadline)
   local tbl = ready(opts, seats)
   state.nextCheck = now + O.pollSeconds
   local ok, err = pcall(onReady, tbl, seats)
-  if not ok then log("erro: mesa online: onReady: " .. tostring(err)) end
+  if not ok then
+    log("erro: mesa online: onReady: " .. tostring(err))
+    fail(state.hooks)
+    return true
+  end
   return false
 end
 
@@ -246,6 +260,8 @@ function onlinetable.enter(opts, onReady, hooks)
     local ok, res = pcall(poll, now, opts, onReady, deadline)
     if ok then return res end
     log("erro: mesa online: " .. tostring(res))
+    -- montando a mesa, um erro é a mesa que não abriu; já na mesa, a vigia segue
+    if state.active and state.opts == opts and not state.seats then fail(state.hooks); return true end
     return false
   end)
   return true
@@ -286,7 +302,7 @@ function onlinetable.install(shouldFreeze)
       if gm then freeze(gm) end
     end
     return false
-  end)
+  end, { keep = true })
 end
 
 function onlinetable.onLeave(fn) leaveFn = fn; installHooks() end
