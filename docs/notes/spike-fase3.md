@@ -295,6 +295,26 @@ Todos os lugares têm a mesa do Truco.
   criado). Se não der código, fica o lobby local (`OpenDefaultLobbyWithTravelLoadingScreen`), entrando por
   CONVIDAR.
 
+### Q9 confirmada e a Cacheta no formulário (13/12, noite)
+
+- **Confirmado:** com `EnabledChannels` vazio (só na memória), o CRIAR BAR cria a sala no PC de quem cria, com
+  código (X55F6 e PATM9), "organizado por você" e "não conta XP nem histórico".
+- **Decisão do usuário:** a Cacheta entra no "Modo de Jogo" do formulário, e só com ela os canais ficam vazios.
+  As salas de Truco seguem no servidor do jogo.
+- **O formulário por dentro:**
+  - `cList` é a lista de todas as caixas. O jogo a enche ao abrir cada uma. Na do modo: `o0` Truco, `o1` Capote,
+    `o2` Sinuca, e `o3`…`o7` escondidos.
+  - Um clique numa opção muda `pickedSlot` e sobe `pickClicks`. Clicar em `o3` (mostrado pelo mod) só fecha a
+    lista: `rooms_form_mode` continua `Game.Mode.Truco`.
+  - Abrir a caixa (`cModeDrop.clicks` + 1) e escolher pelo console (`pickedSlot` e `pickClicks` + 1) troca o modo
+    de verdade, nos dois sentidos.
+  - As linhas: `s0` torneio, `s1` baralho limpo, `s2` espectadores, `s3` ver cartas, `s4` jogadores, `s5` tempo
+    de jogada e `s6` resposta do Truco.
+  - `fe.Rooms:IsVisible()` só é verdade na SALAS. `RoomsVM.TabIndex` continua 1 no menu, e `SetScreen(4)` volta
+    para a lista.
+- **Os canais voltam:** `EnabledChannels[i] = "dev"` (e assim por diante) aumenta o array, e
+  `IsDedicatedRoomCreationAvailable` volta a dar `true`.
+
 ### Incidente: clique e teclas fora do jogo (13/12, ~01:3x)
 
 - **O que aconteceu:**

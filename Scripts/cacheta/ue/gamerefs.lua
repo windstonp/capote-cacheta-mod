@@ -172,6 +172,22 @@ g.room = {
     openLobby = "OpenDefaultLobbyWithTravelLoadingScreen", listen = true,
     password = "/Script/Capote.Default__CapoteListenLobbyAccessSubsystem", setPassword = "SetHostedLobbyPassword",
   },
+  -- O formulário do CRIAR BAR (CapoteRiveFrontend.RoomsVM; só na SALAS, Rooms:IsVisible(), e na aba 1). A
+  -- lista cList é de todas as caixas: o jogo a enche ao abrir cada uma, e uma escolha muda pickedSlot e sobe
+  -- pickClicks. Na caixa do modo: o0 Truco, o1 Capote, o2 Sinuca e o3…o7 escondidos; a escolha de o3 o jogo
+  -- ignora (só fecha a lista). O modo do rascunho está em rooms_form_mode, no ValidationState.
+  form = {
+    screen = "CapoteRiveFrontend", vm = "RoomsVM", widget = "Rooms", tab = "TabIndex", createTab = 1,
+    modeDrop = "cModeDrop", variantDrop = "cVariantDrop", open = "Open", value = "Value", clicks = "clicks",
+    list = "cList", option = "o", options = 8, slot = 3, carrierSlot = 0,
+    picked = "pickedSlot", pickClicks = "pickClicks", hidden = "Hidden", label = "Label", selected = "Selected",
+    rows = { ["Truco.TournamentMode"] = "s0", ["Truco.BaralhoLimpo"] = "s1", ["Shared.AllowSpectators"] = "s2",
+             ["Shared.SpectatorsSeeCards"] = "s3", ["Truco.PlayerCount"] = "s4", ["Shared.TurnSeconds"] = "s5",
+             ["Truco.ResponseSeconds"] = "s6" },
+    rowValue = "sel.Value", rowPrev = "sel.prevClicks",
+    preview = { vm = "Preview", mode = "Mode", variant = "Variant" },
+    create = "Create.clicks", formMode = "rooms_form_mode",
+  },
   -- Os lugares (CapoteEnvironmentInfo): todos têm a mesa do Truco; e0 (BAR da Copa) é evento escondido.
   places = {
     vm = "PlacesVM",

@@ -532,6 +532,156 @@ function M.roomScreen(ue, opts)
   return ue
 end
 
+-- TArray de FString do jogo: ForEach, Empty e arr[i] = x (com i = n + 1, aumenta).
+local function stringArray(list)
+  local a = { list = list }
+  a.ForEach = function(self, fn) for i, v in ipairs(self.list) do fn(i, { get = function() return fstring(v) end }) end end
+  a.Empty = function(self) self.list = {} end
+  return setmetatable(a, { __newindex = function(self, i, v)
+    if type(i) == "number" then
+      assert(i >= 1 and i <= #self.list + 1, "TArray: índice fora")
+      self.list[i] = v
+    else rawset(self, i, v) end
+  end })
+end
+
+local FORM_MODES = { { name = "Truco", tag = "Game.Mode.Truco" }, { name = "Capote", tag = "Game.Mode.Capote" },
+                     { name = "Sinuca", tag = "Game.Mode.Pool" } }
+local FORM_VARIANTS = { "Truco Paulista", "Truco Mineiro", "Truco Gaudério" }
+
+-- O formulário do CRIAR BAR (SALAS, aba 1), como medido em 13/12. opts = { mode = tag ("Game.Mode.Truco"),
+-- players = 4, channels = { "dev", "beta", "live" } }. ue.tick() roda o "jogo" (abre e fecha a lista,
+-- aplica escolhas e reescreve os textos quando algo muda) e avança 100 ms.
+-- ue.form: open(drop), pick(slot), click(path), create(), tab(n), screen(visivel), away(), back().
+function M.roomForm(ue, opts)
+  opts = opts or {}
+  local form = { mode = opts.mode or "Game.Mode.Truco", players = opts.players or 4, variant = 1, dirty = true }
+  ue.form = form
+  local settings = obj({ EnabledChannels = stringArray(opts.channels or { "dev", "beta", "live" }) })
+  ue.static["/Script/Capote.Default__CapoteRoomServiceSettings"] = settings
+  ue.static["/Script/Capote.Default__CapoteRoomServiceLibrary"] = obj({
+    IsDedicatedRoomCreationAvailable = function() return #settings.EnabledChannels.list > 0 end,
+  })
+  function form.channels() return table.concat(settings.EnabledChannels.list, ",") end
+
+  local function drop(label, value) return rvm({ Label = label, Value = value, Open = false, clicks = 0 }) end
+  local options = {}
+  for i = 0, 7 do options["o" .. i] = rvm({ Label = "", Hidden = 1, Selected = false }) end
+  local list = rvm({ Open = false, pickedSlot = -1, pickClicks = 0 }, options)
+  local function row(label) return rvm({ Label = label, Value = "", Hidden = 0 }, { sel = rvm({ Value = "", nextClicks = 0, prevClicks = 0 }), tog = rvm({ On = false }) }) end
+  local TRUCO_ROWS = { "Modo torneio", "Baralho Limpo", "Permitir espectadores", "Espectadores podem ver cartas",
+                       "Máximo de jogadores", "Tempo limite para jogar", "Tempo limite de resposta do Truco" }
+  local children = {
+    cModeDrop = drop("Modo de Jogo", ""), cVariantDrop = drop("Variantes", ""), cList = list,
+    Preview = rvm({ Mode = "", Variant = "", Name = "Seu bar" }), Create = rvm({ clicks = 0 }),
+  }
+  for i = 0, 8 do children["s" .. i] = row("") end
+  local vm = rvm({ TabIndex = 1 }, children)
+  form.vm = vm
+  local visible = true
+  local addr = 1
+  local function frontend()
+    local mine = addr
+    return obj({
+      RoomsVM = vm,
+      Rooms = obj({ IsVisible = function() return visible end }),
+      GetAddress = function() return mine end,
+      ValidationState = function()
+        return fstring('{\r\n\t"screen": 4,\r\n\t"rooms_tab": ' .. vm.v.TabIndex .. ',\r\n\t"rooms_form_mode": "' .. form.mode .. '"\r\n}')
+      end,
+    })
+  end
+  ue.first["CapoteRiveFrontend"] = frontend()
+
+  local seen = { mode = 0, variant = 0, pick = 0, next = 0, prev = 0, create = 0 }
+  local function close()
+    children.cModeDrop.v.Open = false; children.cVariantDrop.v.Open = false; list.v.Open = false
+    for i = 0, 7 do options["o" .. i].v.Hidden = 1 end
+  end
+  local function fill(labels, selected)
+    for i = 0, 7 do
+      local o = options["o" .. i].v
+      o.Label = labels[i + 1] or ""; o.Hidden = labels[i + 1] and 0 or 1; o.Selected = (i + 1 == selected)
+    end
+    list.v.Open = true
+  end
+  local function modeIndex() for i, m in ipairs(FORM_MODES) do if m.tag == form.mode then return i end end end
+  local function yes(b) return b and "Sim" or "Não" end
+
+  function ue.renderForm()
+    if not ue.first["CapoteRiveFrontend"] then return end
+    local md, vd = children.cModeDrop.v, children.cVariantDrop.v
+    if md.clicks ~= seen.mode then
+      seen.mode = md.clicks
+      if md.Open then close() else
+        close(); md.Open = true
+        local labels = {}; for i, m in ipairs(FORM_MODES) do labels[i] = m.name end
+        fill(labels, modeIndex())
+      end
+    end
+    if vd.clicks ~= seen.variant then
+      seen.variant = vd.clicks
+      if vd.Open then close() else close(); vd.Open = true; fill(FORM_VARIANTS, form.variant) end
+    end
+    if list.v.pickClicks ~= seen.pick then
+      seen.pick = list.v.pickClicks
+      local slot = list.v.pickedSlot + 1
+      if md.Open and FORM_MODES[slot] then
+        if FORM_MODES[slot].tag ~= form.mode then form.mode = FORM_MODES[slot].tag; form.dirty = true end
+      elseif vd.Open and FORM_VARIANTS[slot] then
+        form.variant = slot; form.dirty = true
+      end
+      close() -- o jogo fecha a lista em qualquer escolha, até nas escondidas
+    end
+    local s4 = children.s4.c.sel.v
+    local dp = (s4.nextClicks - seen.next) - (s4.prevClicks - seen.prev)
+    seen.next, seen.prev = s4.nextClicks, s4.prevClicks
+    if dp ~= 0 then
+      local P = { 2, 4, 6 }; local i = 2; for j, v in ipairs(P) do if v == form.players then i = j end end
+      form.players = P[math.max(1, math.min(3, i + dp))]; form.dirty = true
+    end
+    local cr = children.Create.v.clicks
+    if cr ~= seen.create then
+      seen.create = cr
+      ue.created = { mode = form.mode, dedicated = ue.static["/Script/Capote.Default__CapoteRoomServiceLibrary"]:IsDedicatedRoomCreationAvailable({}) }
+    end
+    if not form.dirty then return end
+    form.dirty = false
+    local m = FORM_MODES[modeIndex()]
+    md.Value = m.name
+    local truco = form.mode == "Game.Mode.Truco"
+    vd.Value = truco and FORM_VARIANTS[form.variant] or (m.name .. " Clássico")
+    children.Preview.v.Mode = m.name:upper()
+    children.Preview.v.Variant = truco and ((FORM_VARIANTS[form.variant]:gsub("Truco ", "")) .. " · " .. (form.players // 2) .. " x " .. (form.players // 2)) or "Clássico"
+    for i = 0, 8 do
+      local r = children["s" .. i]
+      if truco then
+        r.v.Label = TRUCO_ROWS[i + 1] or "Modo torneio"; r.v.Hidden = TRUCO_ROWS[i + 1] and 0 or 1
+      else
+        r.v.Label = m.name .. " " .. i; r.v.Hidden = i < 3 and 0 or 1
+      end
+    end
+    children.s4.c.sel.v.Value = tostring(form.players)
+    children.s2.c.sel.v.Value = yes(false)
+  end
+
+  function ue.tick() ue.renderForm(); M.advance(ue, 0.1) end
+  function form.open(name) local d = children[name].v; d.clicks = d.clicks + 1; ue.tick() end
+  function form.pick(slot) list.v.pickedSlot = slot; list.v.pickClicks = list.v.pickClicks + 1; ue.tick() end
+  function form.create() children.Create.v.clicks = children.Create.v.clicks + 1; ue.tick() end
+  function form.tab(n) vm.v.TabIndex = n; ue.tick() end
+  function form.screen(on) visible = on; ue.tick() end
+  -- a viagem para a sala: a tela do menu some
+  function form.away() ue.first["CapoteRiveFrontend"] = nil; ue.tick() end
+  -- a volta ao menu: uma tela nova (o rascunho do jogo continua)
+  function form.back() addr = addr + 1; ue.first["CapoteRiveFrontend"] = frontend(); form.dirty = true; ue.tick() end
+  function form.option(i) return options["o" .. i].v end
+  function form.row(id) return children[id] end
+  form.c = children
+  ue.renderForm()
+  return ue
+end
+
 -- A mesa de uma partida do Truco numa sala (Tarefa 8). opts = { players = 4 | 2, mine = lugar (1..n) | nil,
 -- spectators = { PlayerId }, phase = 0 }. Lugar g = o g-ésimo da vez (GetControllerForSeat(g - 1)).
 -- O lugar 1 é o anfitrião (PlayerId 1); humanos têm PlayerId 1, 2, ...; bots, -1000, -999, ...

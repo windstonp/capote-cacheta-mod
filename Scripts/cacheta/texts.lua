@@ -40,6 +40,9 @@ function texts.modeLine() return "2 ou 4 jogadores" end
 function texts.playersDetail(n) return n .. " jogadores" end
 function texts.roomSetting(id) return ROOM_SETTINGS[id] end
 function texts.variantOriginal() return "Original" end
+-- O formulário do CRIAR BAR: o nome no "Modo de Jogo" e a linha do cartão de prévia.
+function texts.modeName() return "Cacheta" end
+function texts.formVariant(n) return texts.variantOriginal() .. " · " .. texts.playersDetail(n) end
 -- A DICA do painel CUSTOMIZAR com a Cacheta escolhida (no lugar da dica do Truco).
 function texts.roomTip()
   return "Cada um recebe " .. config.HAND_SIZE .. " cartas e tem " .. config.LIVES .. " vidas. Forme jogos de 3 ou "

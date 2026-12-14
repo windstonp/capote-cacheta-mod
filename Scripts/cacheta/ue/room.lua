@@ -7,6 +7,7 @@
     COMEÇAR; quem disse hello na mesma versão recebe welcome e as mudanças de regras.
   - Convidado: diz hello ao anfitrião; com welcome, mostra o painel da Cacheta só para ver.
   - room.current() vale da escolha até a volta ao menu e sobrevive à viagem para a mesa.
+  - room.expect(true) (ue/roomform: bar criado com a Cacheta no formulário): o anfitrião chega com ela escolhida.
   - O roomnet tem um tratador só: hello/welcome/rules ficam aqui; o resto vai para room.onGame(fn).
 ]]
 local gamerefs = require("cacheta.ue.gamerefs")
@@ -36,6 +37,8 @@ local function fresh()
 end
 local state = fresh()
 local listeners, gameHandler, installed, lastTick = {}, nil, false, -math.huge
+-- O bar foi criado com a Cacheta no formulário (ue/roomform): o anfitrião chega à sala com ela escolhida.
+local expected = false
 
 local function valid(o) return o ~= nil and o:IsValid() end
 local function found(name) local o = FindFirstOf(name); return valid(o) and o or nil end
@@ -311,7 +314,8 @@ local function hostTick(scr, gs, now)
 
   local clicked = readClicks(scr)
   local mode = selectedMode(gs)
-  if clicked == P.slot and not state.chosen then
+  if (clicked == P.slot or expected) and not state.chosen then
+    expected = false
     choose(scr, gs, me, now)
   elseif state.chosen and ((clicked and clicked ~= P.slot) or (mode ~= R.carrierMode and now > state.switchUntil)) then
     unchoose(scr)
@@ -409,6 +413,7 @@ function room.install()
 end
 
 function room.current() return state.current end
+function room.expect(on) expected = on == true end
 function room.onChange(fn) listeners[#listeners + 1] = fn end
 function room.onGame(fn) gameHandler = fn end
 
