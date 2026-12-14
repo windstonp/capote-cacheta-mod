@@ -19,6 +19,22 @@ sobrescreva o `mods.txt` dele: só acrescente a linha `Cacheta : 1`.
 Abra o jogo e feche. Em `Win64\ue4ss\Cacheta.log`, deve haver a linha `Cacheta carregado`. Sem essa linha, o
 mod não carregou: confira se o `dwmapi.dll` ficou na pasta `Win64`, e não numa subpasta.
 
+## Atualizar
+
+Quando vier um pacote novo, apague a pasta `Win64\ue4ss\Mods\Cacheta` e extraia o zip novo do mesmo jeito. Os
+dois PCs precisam estar com o mesmo pacote: a sala compara a versão do mod.
+
+## Jogar junto
+
+1. Cada PC entra com uma conta Steam diferente.
+2. No PC principal, abra SALAS e depois CRIAR BAR. Em "Modo de Jogo", escolha **Cacheta**. Ligue "Bar com senha"
+   e ponha uma senha. Se marcar "Só para amigos", as duas contas precisam ser amigas na Steam. Aperte CRIAR BAR e
+   anote o código da sala.
+3. No outro PC, abra SALAS e entre pelo código (ou pelo convite da Steam), com a senha.
+4. Na sala, os dois apertam PRONTO, e quem criou aperta COMEÇAR.
+
+Se algo der errado no outro PC, mande o `Win64\ue4ss\Cacheta.log` dele.
+
 ## Tirar
 
 Apague o `dwmapi.dll` da pasta `Win64` e a pasta `ue4ss`. O jogo volta ao normal.
