@@ -223,3 +223,19 @@ t.test("a_guest_waits_for_start_instead_of_the_table", function()
   w.ue.first["CapoteTrucoGameState"] = fakeue.obj({ GetAddress = function() return 11 end })
   w.run(0.1); t.eq(#w.entered, 0)
 end)
+
+-- No jogo, o anfitrião ficou no 2º lugar com bots nos outros: o relógio dele acabava e recomeçava na mesma
+-- vez, sem o bot jogar por ele. Acabado o tempo, a vez passa adiante.
+t.test("a_hosts_turn_that_times_out_moves_on_in_any_seat", function()
+  local Director = require("cacheta.director")
+  local turns = {}
+  local begin = Director.beginTurn
+  Director.beginTurn = function(self) turns[#turns + 1] = self.match.round.turn; return begin(self) end
+  local seats = { { id = -1000 }, { peer = "1", id = 1 }, { id = -1001 }, { id = -999 } }
+  local w = hosting({ seats = seats })
+  w.run(120)
+  Director.beginTurn = begin
+  local afterMine = 0
+  for i = 2, #turns do if turns[i - 1] == 2 and turns[i] ~= 2 then afterMine = afterMine + 1 end end
+  t.ok(afterMine >= 2, "a vez saiu do anfitrião " .. afterMine .. " vez(es): " .. table.concat(turns, ","))
+end)

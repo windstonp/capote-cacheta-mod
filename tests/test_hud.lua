@@ -4,9 +4,11 @@ local t = require("t"); local fakeue = require("fakeue")
 -- assentos (as dos outros acima da cabeça) e o painel de manilhas do jogo mostrando o coringa.
 local VISIBLE, COLLAPSED = 3, 1 -- HitTestInvisible (não pega o clique nas cartas), Collapsed
 
-local function setup()
+-- match = nil: a mesa offline; match = opts da mesa online falsa (fakeue.trucoMatch).
+local function setup(match)
   local ue = fakeue.new()
-  local gm = fakeue.trucoTable(ue)
+  local gm
+  if match then fakeue.trucoMatch(ue, match); gm = ue.gm else gm = fakeue.trucoTable(ue) end
   local wbl = fakeue.widgetLibrary(ue)
   local gamerefs = require("cacheta.ue.gamerefs")
   ue.static[gamerefs.hud.class] = fakeue.obj({})
@@ -137,8 +139,8 @@ end)
 -- Coringa: o painel das manilhas do jogo (WBP_ManilhaPanel), com as 4 cartas do coringa e a vira.
 local cards = require("cacheta.cards")
 
-local function panelWorld(withPanel)
-  local ue, gm, wbl, hud = setup()
+local function panelWorld(withPanel, match)
+  local ue, gm, wbl, hud = setup(match)
   local P = require("cacheta.ue.gamerefs").coringaPanel
   if withPanel ~= false then ue.static[P.class] = fakeue.obj({ name = "painel" }) end
   ue.static[P.faceMaterial] = fakeue.obj({ name = "face" })
@@ -186,6 +188,13 @@ t.test("coringa_shows_in_the_games_manilha_panel", function()
   -- no canto de cima à direita, como no HUD do Truco: 35 da direita, 50 do topo, 320 × 128
   t.eq(w.size, { X = 320, Y = 128 })
   t.eq(w.pos, { X = 1920 - 35 - 320, Y = 50 })
+end)
+
+-- Online o seu lugar pode não ser o 1º (o controle do 1º pode ser um bot, e com ele o widget não nasce).
+t.test("online_the_coringa_panel_belongs_to_your_own_controller", function()
+  local ue, wbl, hud, P = panelWorld(true, { mine = 2 })
+  t.eq(hud.coringa({ rank = 9, suit = "C" }, 10), true)
+  t.ok(panels(wbl, P)[1].owner == ue.localPc, "dono = o seu controle")
 end)
 
 -- O atlas do painel é o do Truco (40 cartas, sem 8, 9 e 10): as faces vêm do atlas das cartas da mesa.

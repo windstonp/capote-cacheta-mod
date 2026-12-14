@@ -19,6 +19,35 @@ local function tapKey(ue, pc, k)
   pc.down[k] = nil; fakeue.advance(ue, 0.1)
 end
 
+-- Online você pode estar em qualquer lugar (no jogo o anfitrião ficou no 2º e o 1º era um bot, que não tem
+-- teclado): as teclas e o "olhar a mão" vêm do seu controle. No convidado nem há game mode.
+local function onlineMatch(dropGameMode)
+  local ue = fakeue.new()
+  fakeue.trucoMatch(ue, { mine = 2 })
+  if dropGameMode then ue.first["CapoteTrucoGameMode"] = nil end
+  fakeue.widgetLibrary(ue)
+  local input = require("cacheta.ue.input")
+  local c = controls.new({})
+  input.install(c)
+  input.setBlocked(function() return false end)
+  c:setActive(true)
+  input.setCursor(true)
+  return ue
+end
+
+t.test("online_the_keys_come_from_your_own_controller_in_any_seat", function()
+  local ue = onlineMatch(false)
+  tapKey(ue, ue.localPc, "SpaceBar")
+  t.eq(ue.localPc.Pawn.looks, { true })
+  t.eq(ue.pawns[1].looks, {})
+end)
+
+t.test("a_guest_without_the_game_mode_still_reads_its_keys", function()
+  local ue = onlineMatch(true)
+  tapKey(ue, ue.localPc, "SpaceBar")
+  t.eq(ue.localPc.Pawn.looks, { true })
+end)
+
 -- Como no Truco: o Espaço só levanta a mão; o mouse continua girando a câmera (pedido do usuário).
 t.test("space_raises_the_hand_and_the_camera_stays_free", function()
   local ue, _, wbl = inMatch()

@@ -218,6 +218,9 @@ function M.trucoTable(ue, map)
   })
   gm.pc = controllers[0]
   gm.tags = tags
+  -- offline o seu controle (lugar 1) é o local, o único PlayerController
+  controllers[0].IsLocalController = function() return true end
+  ue.all["PlayerController"] = { controllers[0] }
   ue.first["CapoteTrucoGameMode"] = gm
   ue.first["World"] = world
   ue.first["TrucoTutorialSubsystem"] = obj({ IsGameplayFrozen = function() return true end })
@@ -551,6 +554,7 @@ function M.trucoMatch(ue, opts)
     local pawn = obj({
       looks = {}, Mesh = mesh, PlayerState = ps, spot = p,
       BP_OnTrucoLookingAtHandChanged = function(self, on) self.looks[#self.looks + 1] = on end,
+      GetFullName = function() return "BP_TrucoCharacter_C /Game/Maps/L_Bar.L_Bar:PersistentLevel.Pawn_" .. g end,
       K2_GetActorLocation = function() return vec(p.X, p.Y, p.Z) end,
       K2_GetActorRotation = function() return { Pitch = 0, Yaw = 0, Roll = 0 } end,
     })

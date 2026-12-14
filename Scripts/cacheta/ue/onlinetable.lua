@@ -14,6 +14,7 @@ local tablegeom = require("cacheta.ue.tablegeom")
 local seatmap = require("cacheta.net.seatmap")
 local roomnet = require("cacheta.ue.roomnet")
 local host = require("cacheta.ue.host")
+local localpc = require("cacheta.ue.localpc")
 local clock = require("cacheta.ue.clock")
 local log = require("cacheta.ue.log")
 
@@ -29,13 +30,7 @@ local function valid(o) return o ~= nil and o:IsValid() end
 local function found(name) local o = FindFirstOf(name); return valid(o) and o or nil end
 local function addr(o) local ok, a = pcall(function() return o:GetAddress() end); return ok and a or o end
 
-local function localPc()
-  for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
-    local ok, mine = pcall(function() return pc:IsLocalController() end)
-    if valid(pc) and ok and mine then return pc end
-  end
-  return nil
-end
+local function localPc() return localpc.get() end
 
 local function isBot(ps)
   local ok, b = pcall(function() return ps[O.bot] end)

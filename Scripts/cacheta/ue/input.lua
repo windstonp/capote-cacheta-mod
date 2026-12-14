@@ -17,6 +17,7 @@ local clock = require("cacheta.ue.clock")
 local presses = require("cacheta.presses")
 local gamerefs = require("cacheta.ue.gamerefs")
 local look = require("cacheta.ue.look")
+local localpc = require("cacheta.ue.localpc")
 
 local input = {}
 
@@ -33,12 +34,7 @@ local state = {
 local function valid(o) return o ~= nil and o:IsValid() end
 local function km() return StaticFindObject("/Script/Engine.Default__KismetMathLibrary") end
 
-local function playerController()
-  local gm = FindFirstOf("CapoteTrucoGameMode")
-  if not valid(gm) then return nil end
-  local pc = gm:GetControllerForSeat(0)
-  return valid(pc) and pc or nil
-end
+local function playerController() return localpc.get() end
 
 -- fn() -> { { card = Card, target = Target }, ... }, do topo para baixo. Definido pelo jogo (game.lua).
 function input.setCandidates(fn) state.candidates = fn end

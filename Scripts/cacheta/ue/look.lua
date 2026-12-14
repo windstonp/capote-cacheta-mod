@@ -4,6 +4,7 @@
   (spike-fase2 Q2); o Espaço do próprio jogo não chega à mesa da Cacheta.
 ]]
 local gamerefs = require("cacheta.ue.gamerefs")
+local localpc = require("cacheta.ue.localpc")
 
 local look = {}
 
@@ -12,9 +13,7 @@ local state = { on = false }
 local function valid(o) return o ~= nil and o:IsValid() end
 
 local function myPawn()
-  local gm = FindFirstOf("CapoteTrucoGameMode")
-  if not valid(gm) then return nil end
-  local pc = gm:GetControllerForSeat(0)
+  local pc = localpc.get()
   if not valid(pc) or not valid(pc.Pawn) then return nil end
   return pc.Pawn
 end

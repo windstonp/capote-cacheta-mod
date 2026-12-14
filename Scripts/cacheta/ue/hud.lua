@@ -12,6 +12,7 @@ local gamerefs = require("cacheta.ue.gamerefs")
 local texts = require("cacheta.texts")
 local clock = require("cacheta.ue.clock")
 local log = require("cacheta.ue.log")
+local localpc = require("cacheta.ue.localpc")
 
 local hud = {}
 
@@ -46,14 +47,7 @@ local function setBool(vm, k, v) try("plaquinha " .. k, function() vm:SetBoolVal
 -- Linhas -----------------------------------------------------------------------------------------
 
 -- O controle dono dos widgets: o local (no convidado não há game mode) ou o do assento 0 da mesa offline.
-local function ownerPc()
-  for _, c in ipairs(FindAllOf("PlayerController") or {}) do
-    local ok, mine = pcall(function() return c:IsLocalController() end)
-    if valid(c) and ok and mine then return c end
-  end
-  local gm = FindFirstOf("CapoteTrucoGameMode")
-  return valid(gm) and gm:GetControllerForSeat(0) or nil
-end
+local function ownerPc() return localpc.get() end
 
 local function makeLines()
   local f = F()
@@ -190,8 +184,7 @@ end
 local function makePanel()
   local P = gamerefs.coringaPanel
   local cls = load(P.class)
-  local gm = FindFirstOf("CapoteTrucoGameMode")
-  local pc = valid(gm) and gm:GetControllerForSeat(0) or nil
+  local pc = ownerPc()
   local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
   if not (cls and valid(pc) and valid(wbl)) then error("sem o painel de manilhas") end
   local w = wbl:Create(pc, cls, pc)
