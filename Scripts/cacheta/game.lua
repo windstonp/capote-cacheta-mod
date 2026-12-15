@@ -19,6 +19,7 @@ local names = require("cacheta.players")
 local hud = require("cacheta.ue.hud")
 local input = require("cacheta.ue.input")
 local look = require("cacheta.ue.look")
+local lookprobe = require("cacheta.ue.lookprobe")
 local pausemenu = require("cacheta.ue.pausemenu")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
@@ -193,6 +194,7 @@ function game.stop()
   step("controles", function() if state.controls then state.controls:setActive(false) end end)
   step("alvos", function() input.setCandidates(function() return {} end) end)
   step("mão", function() look.reset() end)
+  step("sonda", function() lookprobe.stop() end)
   step("cursor", function() input.setCursor(false) end)
   step("cartas", function() cardview.destroyAll() end)
   step("pose", function() host.restorePose() end)
@@ -210,6 +212,12 @@ end
 -- Online ------------------------------------------------------------------------------------------
 
 -- A mesa online não abriu: a partida para e o mod fica livre para a próxima mesa.
+-- A sonda da mão (CachetaDev : 1): diagnóstico; um erro dela não atrapalha a partida.
+local function probe(seats, mySeat)
+  local ok, err = pcall(lookprobe.start, seats, mySeat)
+  if not ok then log("erro: sonda da mão: " .. tostring(err)) end
+end
+
 local function failedFor(token)
   return function()
     if state.token ~= token then return end
@@ -276,6 +284,7 @@ local function startHost(cur, token)
     state.entering, state.active = false, true
     state.director, state.hostside, state.actions = director, hs, directorActions(director)
     takeTable(view, true)
+    probe(seats, hostSeat)
     hooks.onSeatGone = function(g)
       if state.token ~= token then return end
       director:seatLeft(g)
@@ -314,6 +323,7 @@ local function startGuest(cur, token)
     hud.init(tbl)
     state.entering, state.active = false, true
     takeTable(view, seat ~= nil)
+    probe(seats, seat)
     gs:attach(safe(view), seatmap.new(seat, math.type(msg.n) == "integer" and msg.n or #seats))
     gs:ready()
     log("partida online: na mesa (" .. (seat and ("lugar " .. seat) or "assistindo") .. ")")

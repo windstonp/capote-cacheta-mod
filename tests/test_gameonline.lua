@@ -41,6 +41,11 @@ local function world(opts)
   package.loaded["cacheta.ue.hud"] = quiet
   package.loaded["cacheta.ue.input"] = quiet
   package.loaded["cacheta.ue.look"] = quiet
+  w.probe, w.probeStops = {}, 0
+  package.loaded["cacheta.ue.lookprobe"] = {
+    start = function(seats, me) w.probe[#w.probe + 1] = { seats = seats, me = me } end,
+    stop = function() w.probeStops = w.probeStops + 1 end,
+  }
   package.loaded["cacheta.ue.cardview"] = quiet
   package.loaded["cacheta.ue.pausemenu"] = setmetatable({ start = function() w.pauseStarts = w.pauseStarts + 1 end },
     { __index = function() return function() end end })
@@ -336,4 +341,16 @@ t.test("the_table_lets_its_own_people_talk", function()
   for _, p in ipairs(w.allowed or {}) do got[#got + 1] = p end
   table.sort(got)
   t.eq(got, { "1", "7", "9" })
+end)
+
+-- A sonda da mão (só faz algo com CachetaDev : 1) segue a mesa: liga com os lugares e o seu, desliga no fim.
+t.test("the_hand_probe_follows_the_table", function()
+  local w = hosting()
+  t.eq(#w.probe, 1); t.eq(w.probe[1].me, 1); t.eq(#w.probe[1].seats, 4)
+  w.leave()
+  t.eq(w.probeStops, 1)
+  local g = world({ current = { role = "guest", rules = RULES, host = "1" }, me = "7" })
+  g.net("1", { t = "start", seat = 2, n = 4, order = { 1, 7, -1000, -999 } })
+  g.entered[1].onReady({ seats = {} }, seatsOf(FOUR))
+  t.eq(#g.probe, 1); t.eq(g.probe[1].me, 2)
 end)
