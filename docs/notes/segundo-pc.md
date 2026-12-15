@@ -34,7 +34,8 @@ dois PCs precisam estar com o mesmo pacote: a sala compara a versão do mod.
 3. No outro PC, abra SALAS e entre pelo código (ou pelo convite da Steam), com a senha.
 4. Na sala, os dois apertam PRONTO, e quem criou aperta COMEÇAR.
 
-Com `CachetaDev : 1` no `mods.txt` do PC principal, o log do outro PC chega sozinho ao principal, como
+`powershell -NoProfile -File tools/pack.ps1 -Dev` gera `dist/Cacheta-mod-dev.zip`, igual mas com `CachetaDev : 1` no
+`mods.txt` (só a linha; o console de desenvolvimento não vai). Com `CachetaDev : 1` no `mods.txt` do PC principal, o log do outro PC chega sozinho ao principal, como
 `Win64\ue4ss\Cacheta-<número>.log`, enquanto os dois estão na sala ou na mesa. Sem isso, mande o
 `Win64\ue4ss\Cacheta.log` do outro PC.
 
