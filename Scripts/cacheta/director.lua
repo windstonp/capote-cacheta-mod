@@ -88,7 +88,7 @@ function Director:addWatcher(member)
   self.waiting[#self.waiting + 1] = member
 end
 
--- Assentos: nome, vidas, se saiu e se é a vez dele (só durante a rodada).
+-- Assentos: nome, vidas, se saiu, se é a vez dele (só durante a rodada) e se é bot.
 function Director:refreshSeats()
   local r = self.match.round
   local seats = {}
@@ -99,6 +99,7 @@ function Director:refreshSeats()
       lives = n,
       out = n <= 0,
       turn = r ~= nil and r.result == nil and r.turn == seat,
+      bot = not self:isHuman(seat),
     }
   end
   self:tell("seatsChanged", seats)

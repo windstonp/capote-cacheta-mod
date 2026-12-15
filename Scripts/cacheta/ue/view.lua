@@ -295,11 +295,12 @@ function View:status(text, withCoringa)
   hud.status(text)
 end
 function View:notice(text) hud.notice(text) end
--- Os bots olham as cartas na vez deles e baixam a mão depois.
+-- Os bots olham as cartas na vez deles e baixam a mão depois. Só os bots: online o anfitrião é o
+-- servidor, e o que ele faz no personagem de uma pessoa vai para o PC dela (a mão é do Espaço dela).
 function View:seatsChanged(seats)
   hud.seats(seats)
   for i, s in ipairs(seats) do
-    if i ~= self.humanSeat then self:botLook(i, s.turn and not s.out) end
+    if i ~= self.humanSeat and s.bot then self:botLook(i, s.turn and not s.out) end
   end
 end
 

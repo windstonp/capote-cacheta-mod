@@ -270,3 +270,31 @@ t.test("a_new_round_keeps_only_its_own_cards", function()
   run(10)
   t.ok(fake.actors[101] ~= nil); t.ok(fake.actors[-11] ~= nil); t.ok(fake.actors[200] ~= nil)
 end)
+
+-- O anfitrião é o servidor: o que ele faz no personagem de outra pessoa vai para o PC dela. A mesa só
+-- levanta e abaixa sozinha a mão dos bots; a de cada pessoa é do Espaço dela.
+t.test("only_bots_raise_their_hands_by_themselves", function()
+  fakeue.new()
+  package.loaded["cacheta.ue.cardview"] = { place = function() end, hold = function() end, aura = function() end, keepOnly = function() end }
+  package.loaded["cacheta.ue.sounds"] = { init = function() end, play = function() end }
+  package.loaded["cacheta.ue.hud"] = setmetatable({}, { __index = function() return function() end end })
+  package.loaded["cacheta.ue.view"] = nil
+  local View = require("cacheta.ue.view")
+  local looks, seats = {}, {}
+  for i = 1, 4 do
+    seats[i] = { mesh = {}, pawn = {
+      IsValid = function() return true end,
+      BP_OnTrucoLookingAtHandChanged = function(_, on) looks[#looks + 1] = { i, on } end,
+    } }
+  end
+  local v = View.new({ monte = "monte", vira = "vira", lixo = "lixo", seats = seats }, {
+    after = function() end, humanSeat = 1,
+  })
+  local function turnOf(g)
+    local list = {}
+    for i = 1, 4 do list[i] = { name = "p" .. i, lives = 5, out = false, turn = i == g, bot = i == 3 or i == 4 } end
+    return list
+  end
+  v:seatsChanged(turnOf(2)); v:seatsChanged(turnOf(3)); v:seatsChanged(turnOf(2))
+  t.eq(looks, { { 3, true }, { 3, false } })
+end)

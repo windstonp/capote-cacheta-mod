@@ -359,3 +359,15 @@ t.test("a_spectator_reads_every_turn_by_name", function()
   t.eq(S:last("status").args[1], texts.turnOf("Alvesz")); t.eq(S:count("handChanged"), 0)
   t.eq(S:count("roundStarted"), 1)
 end)
+
+-- Online: só os bots são da mesa; a mão de cada pessoa é dela (o anfitrião não levanta nem abaixa).
+t.test("seats_changed_says_who_is_a_bot", function()
+  local view, sch = fv.newView(), fv.newScheduler()
+  local players = {}
+  for i, name in ipairs({ "Alvesz", "Zé", "Cida", "Tião" }) do players[i] = { name = name, bot = i ~= 1 and i ~= 3 } end
+  local m = Match.new({ players = players, rand = rng.new(5), firstDealer = 4 })
+  local d = Director.new({ match = m, view = view, after = sch.after, humanSeat = 1, humans = { [1] = true, [3] = true } })
+  d:start(); sch.pump()
+  local s = view:last("seatsChanged").args[1]
+  t.eq({ s[1].bot, s[2].bot, s[3].bot, s[4].bot }, { false, true, false, true })
+end)
