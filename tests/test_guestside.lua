@@ -119,3 +119,11 @@ t.test("dropped_messages_are_logged", function()
   g:receive("H", { t = "v", m = "drew", a = table.pack(2, 5, "monte") })
   t.eq(#logs, 4, table.concat(logs, " | "))
 end)
+
+-- A mão (Espaço) do convidado: o anfitrião, que é o servidor, segura a mão onde ele quer.
+t.test("the_guest_tells_the_host_where_its_hand_is", function()
+  local out = {}
+  local g = Guestside.new({ host = "H", send = function(p, m) out[#out + 1] = { p, m } end })
+  g:look(true); g:look(false)
+  t.eq(out, { { "H", { t = "look", on = true } }, { "H", { t = "look", on = false } } })
+end)

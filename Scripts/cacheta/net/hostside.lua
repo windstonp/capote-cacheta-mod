@@ -24,6 +24,7 @@ function Hostside.new(opts)
     rand = opts.rand,
     after = opts.after,
     permute = opts.permute,
+    onLook = opts.onLook, -- fun(seat, on): onde o convidado do lugar quer a mão
     peers = {},       -- peer -> { seat, seesAll }
     round = nil,      -- o round dos ids atuais
     toWire = {}, toReal = {},
@@ -168,6 +169,11 @@ function Hostside:receive(peer, msg)
       wait.need[peer] = nil
       if next(wait.need) == nil then wait.finish() end
     end
+    return
+  end
+  if msg.t == "look" then
+    local w = self.peers[peer]
+    if w and w.seat ~= nil and type(msg.on) == "boolean" and self.onLook then self.onLook(w.seat, msg.on) end
     return
   end
   if msg.t ~= "act" or not self.director then return end

@@ -324,3 +324,20 @@ Todos os lugares têm a mesa do Truco.
     da tela e 8 teclas (a senha de teste, letras minúsculas e dígitos, sem Enter) para a janela em foco.
 - **Correção:** o `input.ps1` agora recusa toda ação além de `idle` sem a janela do jogo, e cancela se o jogo não
   ficar em primeiro plano.
+
+## A mão do convidado abaixava sozinha (2026-12-15, dois PCs)
+
+- Sintoma: no PC do convidado, o Espaço levantava a mão e ela descia sozinha uns segundos depois.
+- 1ª causa (3.0.1): a mesa do anfitrião levantava e abaixava a mão de todo lugar que não era o dele, como faz
+  com os bots, e o anfitrião é o servidor. Agora só a dos bots (`seatsChanged` diz `bot`). Não bastou.
+- Sonda (`ue/lookprobe.lua`, com `CachetaDev : 1`): o evento da mão no convidado chama `Set Looking At Cards`,
+  flags `0x0C2000C0` = RPC confiável "executar no servidor". O servidor grava `lookingAtCards` (replicada, com
+  `OnRep_lookingAtCards`). Cerca de **1,07 s** depois de cada `true` vindo do convidado, o servidor executa um
+  `Set Looking At Cards(false)` que ninguém pediu (nem o mod, nem o evento da mão do convidado), e o `false`
+  replica. A origem (o jogo no convidado ou no servidor) não ficou clara: a medida bate com as duas.
+- O gancho do UE4SS em `Set Looking At Cards` roda **depois** do corpo (o `OnRep` chamado de dentro aparece antes).
+- **Correção (3.0.3, `ue/handguard.lua`):** o convidado avisa o anfitrião onde quer a mão (`{ t = "look", on }`);
+  no anfitrião, um `Set Looking At Cards(false)` numa mão que a pessoa quer levantada é desfeito no mesmo quadro
+  (antes de a rede mandar o valor). Uma mão que sobe nunca é segurada; o aviso de abaixar abaixa.
+- `ShowCardArrows` é RPC "executar no cliente dono" (`0x0D000040`): as setas do convidado podem piscar quando o
+  jogo abaixa e a mesa levanta de volta.

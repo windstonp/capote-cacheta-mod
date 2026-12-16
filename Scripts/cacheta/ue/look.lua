@@ -5,10 +5,11 @@
 ]]
 local gamerefs = require("cacheta.ue.gamerefs")
 local localpc = require("cacheta.ue.localpc")
+local log = require("cacheta.ue.log")
 
 local look = {}
 
-local state = { on = false }
+local state = { on = false, listener = nil }
 
 local function valid(o) return o ~= nil and o:IsValid() end
 
@@ -24,11 +25,18 @@ function look.set(on)
   on = on and true or false
   if state.on == on then return end
   state.on = on
+  if state.listener then
+    local ok, err = pcall(state.listener, on)
+    if not ok then log("erro: mão: aviso: " .. tostring(err)) end
+  end
   local pawn = myPawn()
   if pawn then pawn[gamerefs.lookEvent](pawn, on) end
 end
 
 function look.toggle() look.set(not state.on) end
+
+-- fn(on) a cada mudança, antes de a mão mexer (o convidado online avisa o anfitrião); nil desliga.
+function look.onChange(fn) state.listener = fn end
 
 -- Fim da partida: abaixa a mão.
 function look.reset() look.set(false) end

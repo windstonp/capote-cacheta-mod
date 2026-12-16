@@ -20,6 +20,7 @@ local hud = require("cacheta.ue.hud")
 local input = require("cacheta.ue.input")
 local look = require("cacheta.ue.look")
 local lookprobe = require("cacheta.ue.lookprobe")
+local handguard = require("cacheta.ue.handguard")
 local pausemenu = require("cacheta.ue.pausemenu")
 local log = require("cacheta.ue.log")
 local clock = require("cacheta.ue.clock")
@@ -193,7 +194,8 @@ function game.stop()
   step("view", function() if view then view:dispose() end end)
   step("controles", function() if state.controls then state.controls:setActive(false) end end)
   step("alvos", function() input.setCandidates(function() return {} end) end)
-  step("mão", function() look.reset() end)
+  step("guarda da mão", function() handguard.stop() end)
+  step("mão", function() look.onChange(nil); look.reset() end)
   step("sonda", function() lookprobe.stop() end)
   step("cursor", function() input.setCursor(false) end)
   step("cartas", function() cardview.destroyAll() end)
@@ -252,7 +254,10 @@ local function startHost(cur, token)
       game.stop()
     end)
     hud.init(tbl)
-    local hs = Hostside.new({ send = roomnet.send, rand = rng.fresh(), after = onlineAfter })
+    local hs = Hostside.new({
+      send = roomnet.send, rand = rng.fresh(), after = onlineAfter,
+      onLook = function(g, on) if state.token == token then handguard.want(g, on) end end,
+    })
     local audience = { { seat = hostSeat, view = turned.view(safe(view), map) } }
     local waitFor = {}
     for g, s in ipairs(seats) do
@@ -285,9 +290,12 @@ local function startHost(cur, token)
     state.director, state.hostside, state.actions = director, hs, directorActions(director)
     takeTable(view, true)
     probe(seats, hostSeat)
+    local okGuard, guardErr = pcall(handguard.start, seats, hostSeat)
+    if not okGuard then log("erro: guarda da mão: " .. tostring(guardErr)) end
     hooks.onSeatGone = function(g)
       if state.token ~= token then return end
       director:seatLeft(g)
+      handguard.forget(g)
       for peer, sg in pairs(seatOfPeer) do if sg == g then hs:forget(peer) end end
     end
     hooks.onPeerGone = function(peer) if state.token == token then hs:forget(peer) end end
@@ -324,6 +332,8 @@ local function startGuest(cur, token)
     state.entering, state.active = false, true
     takeTable(view, seat ~= nil)
     probe(seats, seat)
+    -- o anfitrião é o servidor: com o aviso, ele segura a mão onde você quer (handguard)
+    if seat then look.onChange(function(on) gs:look(on) end) end
     gs:attach(safe(view), seatmap.new(seat, math.type(msg.n) == "integer" and msg.n or #seats))
     gs:ready()
     log("partida online: na mesa (" .. (seat and ("lugar " .. seat) or "assistindo") .. ")")

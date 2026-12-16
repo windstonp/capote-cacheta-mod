@@ -187,5 +187,7 @@ function Guestside:draw(pile) self.send(self.host, { t = "act", k = "draw", pile
 function Guestside:discard(wireId) self.send(self.host, { t = "act", k = "discard", id = wireId }) end
 function Guestside:ready() self.send(self.host, { t = "ready" }) end
 function Guestside:bater() self.send(self.host, { t = "act", k = "bater" }) end
+-- Onde o convidado quer a mão (Espaço): o anfitrião, que é o servidor, a segura assim (handguard).
+function Guestside:look(on) self.send(self.host, { t = "look", on = on }) end
 
 return Guestside

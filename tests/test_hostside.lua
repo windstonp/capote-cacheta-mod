@@ -137,3 +137,16 @@ t.test("a_guest_can_bater_without_a_discard", function()
   host:receive("S", { t = "act", k = "bater" })
   t.eq(d.calls, { { "playerBater", 2 } })
 end)
+
+-- Só quem tem lugar diz onde quer a mão; o valor tem de ser sim ou não.
+t.test("a_seated_guest_says_where_its_hand_is", function()
+  local looks = {}
+  local host = Hostside.new({ send = function() end, rand = rng.new(7), after = function() end,
+    onLook = function(seat, on) looks[#looks + 1] = { seat, on } end })
+  host:watch("B", 2, false); host:watch("S", nil, true)
+  host:receive("B", { t = "look", on = true })
+  host:receive("S", { t = "look", on = true })
+  host:receive("X", { t = "look", on = true })
+  host:receive("B", { t = "look", on = "sim" })
+  t.eq(looks, { { 2, true } })
+end)

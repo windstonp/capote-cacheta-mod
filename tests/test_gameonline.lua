@@ -40,7 +40,15 @@ local function world(opts)
   local quiet = setmetatable({}, { __index = function() return function() end end })
   package.loaded["cacheta.ue.hud"] = quiet
   package.loaded["cacheta.ue.input"] = quiet
-  package.loaded["cacheta.ue.look"] = quiet
+  package.loaded["cacheta.ue.look"] = setmetatable({ onChange = function(fn) w.lookListener = fn end },
+    { __index = function() return function() end end })
+  w.guard = { starts = {}, wants = {}, forgets = {}, stops = 0 }
+  package.loaded["cacheta.ue.handguard"] = {
+    start = function(seats, me) w.guard.starts[#w.guard.starts + 1] = { seats = seats, me = me } end,
+    want = function(g, on) w.guard.wants[#w.guard.wants + 1] = { g, on } end,
+    forget = function(g) w.guard.forgets[#w.guard.forgets + 1] = g end,
+    stop = function() w.guard.stops = w.guard.stops + 1 end,
+  }
   w.probe, w.probeStops = {}, 0
   package.loaded["cacheta.ue.lookprobe"] = {
     start = function(seats, me) w.probe[#w.probe + 1] = { seats = seats, me = me } end,
@@ -353,4 +361,26 @@ t.test("the_hand_probe_follows_the_table", function()
   g.net("1", { t = "start", seat = 2, n = 4, order = { 1, 7, -1000, -999 } })
   g.entered[1].onReady({ seats = {} }, seatsOf(FOUR))
   t.eq(#g.probe, 1); t.eq(g.probe[1].me, 2)
+end)
+
+-- A mão: o anfitrião segura a de cada pessoa onde ela quer; o Espaço do convidado chega a ele.
+t.test("the_host_holds_each_persons_hand_where_they_want_it", function()
+  local w, e = hosting()
+  t.eq(#w.guard.starts, 1); t.eq(w.guard.starts[1].me, 1)
+  w.net("7", { t = "look", on = true })
+  t.eq(w.guard.wants, { { 2, true } })
+  e.hooks.onSeatGone(2)
+  t.eq(w.guard.forgets, { 2 })
+  w.leave()
+  t.eq(w.guard.stops, 1)
+end)
+
+t.test("a_guests_space_reaches_the_host", function()
+  local w = world({ current = { role = "guest", rules = RULES, host = "1" }, me = "7" })
+  w.net("1", { t = "start", seat = 2, n = 4, order = { 1, 7, -1000, -999 } })
+  w.entered[1].onReady({ seats = {} }, seatsOf(FOUR))
+  w.lookListener(true)
+  t.eq(w.sentTo("1", "look"), { { t = "look", on = true } })
+  w.game.stop()
+  t.eq(w.lookListener, nil)
 end)
