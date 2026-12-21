@@ -25,6 +25,7 @@ try {
     Add-File (Join-Path $win64 'dwmapi.dll') 'dwmapi.dll'
     Add-File (Join-Path $ue4ss 'UE4SS.dll') 'ue4ss/UE4SS.dll'
     Add-File (Join-Path $ue4ss 'UE4SS-settings.ini') 'ue4ss/UE4SS-settings.ini'
+    Add-File (Join-Path $ue4ss 'LICENSE') 'ue4ss/LICENSE'                          # a licença MIT do UE4SS, que vai junto
 
     $e = $zip.CreateEntry('ue4ss/Mods/mods.txt')
     $w = New-Object System.IO.StreamWriter($e.Open(), (New-Object System.Text.UTF8Encoding($false)))
