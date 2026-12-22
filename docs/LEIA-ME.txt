@@ -1,0 +1,52 @@
+CACHETA - mod para o Capote
+===========================
+
+Para jogar Cacheta online, todos na sala precisam deste mod, na mesma versão.
+
+
+INSTALAR
+
+1. Na Steam, clique com o botão direito em Capote, depois em Gerenciar e em
+   Procurar arquivos locais.
+2. Abra a pasta Capote\Binaries\Win64 (é onde está o Capote-Win64-Shipping.exe).
+3. Extraia tudo deste zip DENTRO dessa pasta Win64. O dwmapi.dll tem que ficar
+   ao lado do Capote-Win64-Shipping.exe, junto com a pasta ue4ss.
+
+Se esse PC já usa o UE4SS com outros mods, não substitua o arquivo
+ue4ss\Mods\mods.txt: só acrescente nele a linha  Cacheta : 1
+
+
+CONFERIR
+
+Abra o jogo e feche. O arquivo Win64\ue4ss\Cacheta.log deve ter a linha
+"Cacheta carregado". Se não tiver, o mod não carregou: confira se o dwmapi.dll
+ficou na pasta Win64, e não numa subpasta.
+
+
+JOGAR JUNTO
+
+1. Cada PC entra com uma conta Steam diferente.
+2. Quem vai criar a sala: SALAS, depois CRIAR BAR. Em "Modo de Jogo", escolha
+   Cacheta. Ligue "Bar com senha" e ponha uma senha. Se marcar "Só para
+   amigos", as contas precisam ser amigas na Steam. Aperte CRIAR BAR e passe o
+   código da sala e a senha para os outros.
+3. Os outros: SALAS, e entram pelo código (ou pelo convite da Steam), com a
+   senha.
+4. Na sala, todos apertam PRONTO, e quem criou aperta COMEÇAR.
+
+
+SE DER PROBLEMA
+
+Mande o arquivo Win64\ue4ss\Cacheta.log para quem te passou o mod.
+
+
+ATUALIZAR
+
+Quando vier um zip novo, apague a pasta Win64\ue4ss\Mods\Cacheta e extraia o
+zip novo do mesmo jeito. Todos na sala precisam estar com o mesmo zip.
+
+
+TIRAR
+
+Na pasta Win64, apague o dwmapi.dll, a pasta ue4ss e este LEIA-ME. O jogo volta
+ao normal: o mod não mexe em nenhum arquivo do jogo.

@@ -1,0 +1,5 @@
+local gm = FindFirstOf("CapoteTrucoGameMode"); local pc = gm:GetControllerForSeat(0)
+local sub = FindFirstOf("TrucoTutorialSubsystem")
+p("frozen", sub:IsGameplayFrozen(), "look", pc:IsTrucoLookingAtHand(), "lac", tostring(pc.Pawn.lookingAtCards), "sel", pc:IsTrucoCardSelectionEnabled(), "vt", pc:GetViewTarget():GetFName():ToString())
+local n = 0; for _, c in ipairs(FindAllOf("CapoteTrucoCard") or {}) do if c:IsValid() then n = n + 1 end end; p("cartas", n)
+local cr = pc:GetControlRotation(); p("control", cr.Pitch, cr.Yaw)

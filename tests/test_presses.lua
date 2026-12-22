@@ -1,0 +1,28 @@
+local t = require("t"); local presses = require("cacheta.presses")
+
+t.test("held_key_fires_once", function()
+  local p = presses.new()
+  t.eq(p:update("LMB", true, true), true)
+  t.eq(p:update("LMB", true, false), false)
+  t.eq(p:update("LMB", true, false), false)
+end)
+
+t.test("release_and_press_again_fires_again", function()
+  local p = presses.new()
+  p:update("B", true, true)
+  t.eq(p:update("B", false, false), false)
+  t.eq(p:update("B", true, false), true)
+end)
+
+t.test("tap_shorter_than_a_frame_fires", function()
+  local p = presses.new()
+  t.eq(p:update("LMB", false, true), true)
+  t.eq(p:update("LMB", false, false), false)
+end)
+
+t.test("keys_are_independent", function()
+  local p = presses.new()
+  p:update("LMB", true, true)
+  t.eq(p:update("B", true, false), true)
+  t.eq(p:update("LMB", true, false), false)
+end)
